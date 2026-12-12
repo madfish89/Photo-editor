@@ -1,0 +1,13 @@
+{
+  "name": "maverick-photo-editing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=.env server.js",
+    "test:ollama": "node --env-file=.env test-ollama.js"
+  },
+  "dependencies": {
+    "ollama": "^0.6.4"
+  }
+}

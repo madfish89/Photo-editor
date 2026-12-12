@@ -1,9 +1,34 @@
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 root = Path(__file__).resolve().parent
-template = (root / "index.template.html").read_text()
-css = (root / "maverick.css").read_text()
-js = (root / "maverick.js").read_text()
-html = template.replace("/* EXTENDED_CSS */", css).replace("/* EXTENDED_JS */", js)
-(root / "index.html").write_text(html)
-print(f"Built Maverick index.html ({len(html):,} characters)")
+files = [
+    "index.html",
+    "base.css",
+    "maverick.css",
+    "pro-tools.css",
+    "ollama.css",
+    "core.js",
+    "maverick.js",
+    "pro-tools.js",
+    "editor-tools.js",
+    "ollama.js",
+    "server.js",
+    "test-ollama.js",
+    "package.json",
+    "package-lock.json",
+    ".gitignore",
+    "README.md",
+    "GOAL.md",
+]
+
+missing = [name for name in files if not (root / name).is_file()]
+if missing:
+    raise SystemExit(f"Missing files: {', '.join(missing)}")
+
+output = root.with_suffix(".zip")
+with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+    for name in files:
+        archive.write(root / name, f"maverick-photo-editing/{name}")
+
+print(f"Packaged {len(files)} files: {output}")

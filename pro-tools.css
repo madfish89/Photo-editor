@@ -1,0 +1,55 @@
+/* Precision and professional tools */
+.object-modes.four {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.object-modes.four .btn {
+  padding: 0 4px;
+  font-size: 10px;
+  min-width: 0;
+}
+.object-modes.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.canvas-shell {
+  will-change: transform;
+}
+.histogram {
+  width: 100%;
+  height: 72px;
+  display: block;
+  background: #20242a;
+  border-radius: 6px;
+  margin-bottom: 18px;
+}
+.levels-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.resize-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.resize-grid input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 9px;
+}
+.inline-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  font-size: 11px;
+}
+.tool-options .active.clone-active {
+  background: #e8eef8;
+  color: #315ea9;
+  border-color: #b8c8e6;
+}
