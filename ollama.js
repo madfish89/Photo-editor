@@ -1,21 +1,36 @@
 let ollamaDetections = [];
 let ollamaReply = "";
 
-function detectionThumbnail(maxSize = 768) {
-  const scale = Math.min(
-    1,
-    maxSize / Math.max(source.naturalWidth, source.naturalHeight),
-  );
+function detectionThumbnail(maxSize = 768, rect = null) {
+  const bounds = rect || {
+    x: 0,
+    y: 0,
+    w: source.naturalWidth,
+    h: source.naturalHeight,
+  };
+  const scale = Math.min(1, maxSize / Math.max(bounds.w, bounds.h));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(source.naturalHeight * scale));
+  canvas.width = Math.max(1, Math.round(bounds.w * scale));
+  canvas.height = Math.max(1, Math.round(bounds.h * scale));
   const context = canvas.getContext("2d");
   context.imageSmoothingQuality = "high";
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.88).split(",")[1];
+  context.drawImage(
+    source,
+    bounds.x,
+    bounds.y,
+    bounds.w,
+    bounds.h,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  return canvas.toDataURL("image/jpeg", 0.84).split(",")[1];
 }
 
-async function detectWithOllama(region = null) {
+async function detectWithOllama(region = null, options = {}) {
+  const { rect = null, signal = null } = options;
+  const maxSize = options.maxSize || (rect ? 512 : 768);
   const configured = window.MAVERICK_OLLAMA_ENDPOINT?.trim();
   if (!configured && location.protocol === "file:")
     throw new Error("Run npm start to use Ollama detection");
@@ -25,10 +40,22 @@ async function detectWithOllama(region = null) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image: detectionThumbnail(), region }),
+    body: JSON.stringify({ image: detectionThumbnail(maxSize, rect), region }),
+    signal,
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Detection failed");
+  if (rect) {
+    result.objects = result.objects.map((object) => ({
+      ...object,
+      box: [
+        (rect.x + object.box[0] * rect.w) / source.naturalWidth,
+        (rect.y + object.box[1] * rect.h) / source.naturalHeight,
+        (object.box[2] * rect.w) / source.naturalWidth,
+        (object.box[3] * rect.h) / source.naturalHeight,
+      ],
+    }));
+  }
   ollamaDetections = result.objects;
   ollamaReply = result.reply;
   return result;
@@ -95,7 +122,8 @@ function keepMainComponents(mask, width, height, bbox, seed) {
   return result;
 }
 
-function applyDetection(detection) {
+function applyDetection(detection, options = {}) {
+  const constraint = options.constraint || null;
   const [nx, ny, nw, nh] = detection.box;
   const work = sourceWork();
   const width = work.canvas.width;
@@ -164,18 +192,28 @@ function applyDetection(detection) {
       const distance = Math.sqrt(
         (p[i] - br) ** 2 + (p[i + 1] - bg) ** 2 + (p[i + 2] - bb) ** 2,
       );
-      if (distance > threshold) {
+      if (distance > threshold && (!constraint || constraint[pixel] === 1)) {
         mask[pixel] = 1;
         count++;
       }
     }
   if (count < 12 || count > inner.w * inner.h * 0.96) {
     for (let y = inner.y; y < inner.y + inner.h; y++)
-      for (let x = inner.x; x < inner.x + inner.w; x++) mask[y * width + x] = 1;
+      for (let x = inner.x; x < inner.x + inner.w; x++) {
+        const pixel = y * width + x;
+        if (!constraint || constraint[pixel] === 1) mask[pixel] = 1;
+      }
   }
   const seed = { x: inner.x + inner.w / 2, y: inner.y + inner.h / 2 };
   let cleaned = keepMainComponents(mask, width, height, inner, seed);
   refineMask(cleaned, width, height, inner);
+  if (constraint) {
+    for (let y = inner.y; y < inner.y + inner.h; y++)
+      for (let x = inner.x; x < inner.x + inner.w; x++) {
+        const pixel = y * width + x;
+        if (constraint[pixel] !== 1) cleaned[pixel] = 0;
+      }
+  }
   finalizeSelection(cleaned, "ollama", seed);
   return { label: detection.label, selection: objectSelection };
 }

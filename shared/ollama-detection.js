@@ -1,4 +1,4 @@
-export const OLLAMA_MODEL = "mimo-v2.6-flash";
+export const OLLAMA_MODEL = "deepseek-v4.1-flash";
 
 function normalizedBox(box) {
   if (!Array.isArray(box) || box.length !== 4) return null;
@@ -37,7 +37,10 @@ function detectionPrompt(region) {
   return `Detect prominent objects in this image.${focus} Return only JSON with this shape: {"objects":[{"label":"short object name","box":[left,top,right,bottom]}]}. Coordinates must be normalized from 0 to 1 relative to the full image. Use tight boxes around distinct visible objects. Return at most 6 objects. Do not use markdown.`;
 }
 
-export async function detectObjects(client, { image, region = null }) {
+export async function detectObjects(
+  client,
+  { image, region = null, model = OLLAMA_MODEL },
+) {
   if (
     typeof image !== "string" ||
     image.length < 100 ||
@@ -49,7 +52,7 @@ export async function detectObjects(client, { image, region = null }) {
   }
   const encoded = image.replace(/^data:image\/[a-z]+;base64,/, "");
   const response = await client.chat({
-    model: OLLAMA_MODEL,
+    model,
     messages: [
       {
         role: "user",
@@ -59,11 +62,11 @@ export async function detectObjects(client, { image, region = null }) {
     ],
     stream: false,
     think: false,
-    options: { temperature: 0, num_predict: 700 },
+    options: { temperature: 0, num_predict: 300 },
   });
   const reply = response.message.content;
   return {
-    model: OLLAMA_MODEL,
+    model,
     reply,
     objects: parseDetectionReply(reply),
   };

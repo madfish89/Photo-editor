@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file=.env server.js",
-    "test:ollama": "node --env-file=.env test-ollama.js"
+    "test:ollama": "node --env-file=.env test-ollama.js",
+    "benchmark:models": "node --env-file=.env benchmark-models.js"
   },
   "dependencies": {
     "ollama": "^0.6.4"

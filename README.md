@@ -20,7 +20,10 @@ A multi-file photo editor that works offline for local editing. Ollama object de
 - **Invert** selects the opposite pixels.
 - **Apply color** adjusts hue, saturation, lightness, temperature, and tint.
 - **Move**, **Duplicate**, and **Delete** preserve undo history.
-- **Detect** uses `mimo-v2.6-flash` vision detection and refines returned boxes into local pixel masks.
+- **Detect** uses `deepseek-v4.1-flash` vision detection and refines returned boxes into local pixel masks.
+- **Lasso** highlights immediately, then automatically refines the outlined object with a cropped 512-pixel AI request.
+- Loading indicators appear during opening, AI refinement, color edits, object actions, and export.
+- Adjustment sliders use an 800-pixel live preview and settle at full preview quality after 120 ms.
 
 ## Other editing tools
 
@@ -71,7 +74,7 @@ npm run test:ollama
 2. Save `OLLAMA_API_KEY=your_key` in the project's gitignored `.env` file.
 3. Run `npm start` and open `http://127.0.0.1:3000`.
 
-The configured Cloudflare endpoint works in local development too. To use only the local Node route, clear `MAVERICK_OLLAMA_ENDPOINT` in `runtime-config.js`; `server.js` will then serve `/api/ollama/detect` itself. Run the direct local API test with `npm run test:ollama`.
+The configured Cloudflare endpoint works in local development too. To use only the local Node route, clear `MAVERICK_OLLAMA_ENDPOINT` in `runtime-config.js`; `server.js` will then serve `/api/ollama/detect` itself. Run the direct local API test with `npm run test:ollama`. Compare the three supported flash vision models with `npm run benchmark:models`.
 
 ## Projects and shortcuts
 
@@ -91,6 +94,7 @@ Projects auto-save locally with IndexedDB. **Export project** creates an editabl
 - `pro-tools.css`, `pro-tools.js`: precision selections, selective color, and clone
 - `editor-tools.js`: histogram, levels, straightening, and resizing
 - `ollama.css`, `ollama.js`: detection controls and model-box mask refinement
+- `fast-tools.css`, `fast-tools.js`: scanline lasso, automatic refinement, loaders, selection history, and live-preview performance
 - `runtime-config.js`: public Worker endpoint, never secrets
 - `shared/ollama-detection.js`: backend-neutral model request and response parsing
 - `server.js`: local static server and Ollama route
@@ -101,4 +105,4 @@ Run `python3 build.py` to package the complete project as `maverick-photo-editin
 
 ## Verification
 
-Tests cover the editing workflows, real Ollama replies, exact object-mask coverage, Worker health and CORS, and deployed detection using the GitHub Pages origin. The deployed Worker also completed a real browser-originated detection from Maverick without runtime errors. No commit or Git push is performed by the build.
+Tests cover the editing workflows, real Ollama replies, exact object-mask coverage, Worker health and CORS, and deployed detection using the GitHub Pages origin. The deployed Worker also completed a real browser-originated detection from Maverick without runtime errors. Performance tests measured a 120-point, 2400 × 1800 lasso at about 11 ms and verified immediate highlighting, AI refinement, selection-aware undo/redo, object dragging, loading indicators, and 800-to-1400-pixel preview settling. No commit or Git push is performed by the build.

@@ -95,14 +95,24 @@ drawObjectOverlay = function () {
     c.restore();
   }
 };
-function finalizeSelection(mask, mode, seed = null) {
-  const sel = maskStats(
-    mask,
-    source.naturalWidth,
-    source.naturalHeight,
-    seed || { x: 0, y: 0 },
-    mode,
-  );
+function finalizeSelection(mask, mode, seed = null, stats = null) {
+  const sel = stats
+    ? {
+        mask,
+        w: source.naturalWidth,
+        h: source.naturalHeight,
+        count: stats.count,
+        bbox: stats.bbox,
+        seed: seed || { x: 0, y: 0 },
+        mode,
+      }
+    : maskStats(
+        mask,
+        source.naturalWidth,
+        source.naturalHeight,
+        seed || { x: 0, y: 0 },
+        mode,
+      );
   sel.baseMask = sel.mask.slice();
   objectSelection = sel;
   renderObjectPanel();
@@ -181,8 +191,12 @@ function updateEdgeSelection() {
 }
 function selectionWeights(sel, feather = objectSettings.feather) {
   const weights = new Float32Array(sel.mask.length);
-  for (let i = 0; i < weights.length; i++)
-    weights[i] = sel.mask[i] === 1 ? 1 : 0;
+  const box = sel.bbox;
+  for (let y = box.y; y < box.y + box.h; y++)
+    for (let x = box.x; x < box.x + box.w; x++) {
+      const i = y * sel.w + x;
+      if (sel.mask[i] === 1) weights[i] = 1;
+    }
   if (!feather) return weights;
   const c = document.createElement("canvas");
   c.width = sel.w;
@@ -206,25 +220,65 @@ function selectionWeights(sel, feather = objectSettings.feather) {
   for (let i = 0; i < weights.length; i++) weights[i] = p[i * 4 + 3] / 255;
   return weights;
 }
+function rasterizePolygon(poly, w, h) {
+  let minX = w;
+  let minY = h;
+  let maxX = 0;
+  let maxY = 0;
+  for (const p of poly) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  minX = clamp(Math.floor(minX), 0, w - 1);
+  minY = clamp(Math.floor(minY), 0, h - 1);
+  maxX = clamp(Math.ceil(maxX), 0, w - 1);
+  maxY = clamp(Math.ceil(maxY), 0, h - 1);
+  const mask = new Uint8Array(w * h);
+  const intersections = [];
+  let count = 0;
+  for (let y = minY; y <= maxY; y++) {
+    intersections.length = 0;
+    const scanY = y + 0.5;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i];
+      const b = poly[j];
+      if (a.y > scanY === b.y > scanY) continue;
+      intersections.push(a.x + ((scanY - a.y) * (b.x - a.x)) / (b.y - a.y));
+    }
+    intersections.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < intersections.length; i += 2) {
+      const start = Math.max(minX, Math.ceil(intersections[i] - 0.5));
+      const end = Math.min(maxX, Math.floor(intersections[i + 1] - 0.5));
+      for (let x = start; x <= end; x++) {
+        mask[y * w + x] = 1;
+        count++;
+      }
+    }
+  }
+  return {
+    mask,
+    stats: {
+      count,
+      bbox: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 },
+    },
+  };
+}
 function selectFreehand(points, combine = null) {
   if (points.length < 3) return;
-  const poly = points.map((p) => sourcePoint(p)),
-    w = source.naturalWidth,
-    h = source.naturalHeight,
-    minX = clamp(Math.floor(Math.min(...poly.map((p) => p.x))), 0, w - 1),
-    maxX = clamp(Math.ceil(Math.max(...poly.map((p) => p.x))), 0, w - 1),
-    minY = clamp(Math.floor(Math.min(...poly.map((p) => p.y))), 0, h - 1),
-    maxY = clamp(Math.ceil(Math.max(...poly.map((p) => p.y))), 0, h - 1),
-    mask = new Uint8Array(w * h);
-  for (let y = minY; y <= maxY; y++)
-    for (let x = minX; x <= maxX; x++)
-      if (pointInPolygon(x, y, poly)) mask[y * w + x] = 1;
+  const poly = points.map((p) => sourcePoint(p));
+  const { mask, stats } = rasterizePolygon(
+    poly,
+    source.naturalWidth,
+    source.naturalHeight,
+  );
   combineSelection(mask, combine);
   const center = poly.reduce(
     (a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }),
     { x: 0, y: 0 },
   );
-  finalizeSelection(mask, "lasso", center);
+  finalizeSelection(mask, "lasso", center, combine ? null : stats);
 }
 function paintMaskAt(p) {
   if (!selectionPaint) return;
@@ -296,7 +350,7 @@ $("#canvasShell").addEventListener(
       e.stopImmediatePropagation();
       const p = canvasPoint(e),
         last = lassoDrag.points.at(-1);
-      if (Math.hypot(p.x - last[0], p.y - last[1]) > 0.0015) {
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 0.0015) {
         lassoDrag.points.push(p);
         queueObjectOverlay();
       }
@@ -336,23 +390,26 @@ async function recolorObject() {
     weights = selectionWeights(sel),
     t = objectSettings.temperature * 0.32,
     ti = objectSettings.tint * 0.28;
-  for (let i = 0; i < sel.w * sel.h; i++) {
-    const weight = weights[i];
-    if (!weight) continue;
-    const j = i * 4,
-      [h, s, l] = rgbHsl(p[j], p[j + 1], p[j + 2]),
-      rgb = hslRgb(
-        h + objectSettings.hue / 360,
-        clamp((s * objectSettings.saturation) / 100, 0, 1),
-        clamp(l + objectSettings.lightness / 200, 0, 1),
-      );
-    let r = rgb[0] + t + ti,
-      g = rgb[1] - ti,
-      b = rgb[2] - t + ti;
-    p[j] = p[j] * (1 - weight) + clamp(r) * weight;
-    p[j + 1] = p[j + 1] * (1 - weight) + clamp(g) * weight;
-    p[j + 2] = p[j + 2] * (1 - weight) + clamp(b) * weight;
-  }
+  const box = sel.bbox;
+  for (let y = box.y; y < box.y + box.h; y++)
+    for (let x = box.x; x < box.x + box.w; x++) {
+      const i = y * sel.w + x;
+      const weight = weights[i];
+      if (!weight) continue;
+      const j = i * 4,
+        [h, s, l] = rgbHsl(p[j], p[j + 1], p[j + 2]),
+        rgb = hslRgb(
+          h + objectSettings.hue / 360,
+          clamp((s * objectSettings.saturation) / 100, 0, 1),
+          clamp(l + objectSettings.lightness / 200, 0, 1),
+        );
+      let r = rgb[0] + t + ti,
+        g = rgb[1] - ti,
+        b = rgb[2] - t + ti;
+      p[j] = p[j] * (1 - weight) + clamp(r) * weight;
+      p[j + 1] = p[j + 1] * (1 - weight) + clamp(g) * weight;
+      p[j + 2] = p[j + 2] * (1 - weight) + clamp(b) * weight;
+    }
   work.ctx.putImageData(work.data, 0, 0);
   await commitSource(work.canvas, "Recolor object", true);
 }

@@ -21,6 +21,8 @@ const publicFiles = new Set([
   "pro-tools.js",
   "editor-tools.js",
   "ollama.js",
+  "fast-tools.css",
+  "fast-tools.js",
   "runtime-config.js",
 ]);
 

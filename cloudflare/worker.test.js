@@ -13,7 +13,7 @@ test("health response identifies the configured model", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
-    model: "mimo-v2.6-flash",
+    model: "deepseek-v4.1-flash",
   });
 });
 
