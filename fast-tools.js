@@ -37,6 +37,8 @@ function beginLoading(label) {
 function endLoading() {
   activeLoads = Math.max(0, activeLoads - 1);
   if (activeLoads) return;
+  const status = $("#ollamaStatus");
+  if (status?.textContent === loadingLabel) status.textContent = "";
   loaderHideTimer = setTimeout(() => {
     $("#workLoader")?.classList.remove("visible");
     document.body.classList.remove("is-working");
