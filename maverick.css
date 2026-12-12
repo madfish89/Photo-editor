@@ -183,6 +183,7 @@ body {
   gap: 10px;
 }
 .recent-card {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   padding: 0;
@@ -190,11 +191,44 @@ body {
   border-radius: 8px;
   background: #fff;
   color: var(--ink);
-  cursor: pointer;
   text-align: left;
   transition:
     border-color 0.15s ease,
     transform 0.15s ease;
+}
+.recent-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.recent-delete {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 1px solid #ffffffb8;
+  border-radius: 6px;
+  background: #ffffffeb;
+  color: #a43131;
+  box-shadow: 0 2px 8px #0002;
+  cursor: pointer;
+}
+.recent-delete:hover {
+  background: #fff;
+  border-color: #d87a7a;
+}
+.recent-delete .icon {
+  width: 13px;
+  height: 13px;
 }
 .recent-card:hover {
   border-color: #8ba8d8;

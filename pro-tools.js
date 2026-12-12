@@ -12,7 +12,8 @@ let lassoDrag = null,
   objectEditSession = null,
   objectEditDirty = false,
   objectPreviewFrame = 0,
-  objectPreviewTimer = 0;
+  objectPreviewTimer = 0,
+  objectSaveTimer = 0;
 function queueObjectOverlay() {
   if (overlayFrame) return;
   overlayFrame = requestAnimationFrame(() => {
@@ -400,15 +401,18 @@ function objectAdjustmentRange(key, label, min, max, step = 1) {
 function objectAdjustmentSections() {
   return ADJUSTMENT_GROUPS.map(
     (group) =>
-      `<section class="panel-section ${group.id === "advanced" ? "advanced always-open" : ""}"><h3 class="section-title">${group.title}</h3>${group.controls.map((control) => objectAdjustmentRange(...control)).join("")}</section>`,
+      `<section class="panel-section ${group.id === "advanced" ? "advanced always-open" : ""}"><h3 class="section-title">${group.title}</h3>${group.controls
+        .filter(([key]) => key !== "tint")
+        .map((control) => objectAdjustmentRange(...control))
+        .join("")}</section>`,
   ).join("");
 }
 function objectIdentityStatus(session) {
   return (
     {
-      identifying: "AI is guessing this object",
-      ready: "AI match",
-      "no-match": "No AI match · using your selection",
+      identifying: "Selecting the whole object…",
+      ready: "Whole object selected",
+      "no-match": "No object found · using your selection",
       unavailable: "AI unavailable · using your selection",
     }[session.aiStatus] || "Using your selection"
   );
@@ -417,10 +421,7 @@ function updateObjectIdentityUI(session) {
   if (session !== objectEditSession) return;
   const identity = $("#objectIdentity");
   const status = $("#objectIdentityStatus");
-  if (identity)
-    identity.textContent = session.objectLabel
-      ? `Editing: ${session.objectLabel}`
-      : "Identifying object…";
+  if (identity) identity.textContent = "Editing object";
   if (status) {
     status.textContent = objectIdentityStatus(session);
     status.dataset.state = session.aiStatus;
@@ -508,6 +509,10 @@ function scheduleObjectColorPreview() {
   const session = objectEditSession;
   if (!session) return;
   objectEditDirty = objectEditSignature() !== session.lastCommittedSignature;
+  clearTimeout(objectSaveTimer);
+  objectSaveTimer = setTimeout(() => {
+    if (session === objectEditSession && objectEditDirty) recolorObject();
+  }, 160);
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
   const preview = () => {
@@ -536,7 +541,7 @@ function startObjectEditing() {
     selection,
     maskCanvas: objectMaskCanvas(selection),
     adjustments: { ...DEFAULTS },
-    objectLabel: "",
+    hasCommittedAdjustments: false,
     aiStatus: "identifying",
     aiReply: "",
     aiController: null,
@@ -551,29 +556,43 @@ function startObjectEditing() {
   renderObjectPanel();
   queueObjectOverlay();
   scheduleRender();
-  startObjectIdentification(objectEditSession);
+  startWholeObjectSelection(objectEditSession);
 }
-async function startObjectIdentification(session) {
-  if (typeof identifyOutlinedObject !== "function") {
+async function startWholeObjectSelection(session) {
+  if (
+    typeof detectOutlinedObject !== "function" ||
+    typeof detectionToSelection !== "function"
+  ) {
     session.aiStatus = "unavailable";
-    session.objectLabel = "Object";
     updateObjectIdentityUI(session);
     return;
   }
   session.aiController = new AbortController();
   const timeout = setTimeout(() => session.aiController.abort(), 15000);
-  if (typeof beginLoading === "function") beginLoading("Identifying object");
+  if (typeof beginLoading === "function")
+    beginLoading("Selecting whole object");
   try {
-    const result = await identifyOutlinedObject(session.selection, {
+    const result = await detectOutlinedObject(session.selection, {
       signal: session.aiController.signal,
     });
     if (session !== objectEditSession) return;
     session.aiReply = result.reply || "";
-    session.objectLabel = result.label || "Object";
-    session.aiStatus = result.label ? "ready" : "no-match";
+    const refined = detectionToSelection(result.detection, session.baseSource);
+    if (refined?.count) {
+      objectSelection = refined;
+      session.selection = expandSelection(refined, 1);
+      session.maskCanvas = objectMaskCanvas(session.selection);
+      if (typeof rememberSelection === "function") rememberSelection(refined);
+      if (session.hasCommittedAdjustments || objectEditDirty) {
+        session.lastCommittedSignature = "";
+        objectEditDirty = true;
+        scheduleObjectColorPreview();
+        recolorObject();
+      }
+    }
+    session.aiStatus = refined?.count ? "ready" : "no-match";
   } catch (error) {
     if (session !== objectEditSession) return;
-    session.objectLabel = "Object";
     session.aiStatus = "unavailable";
   } finally {
     clearTimeout(timeout);
@@ -599,6 +618,7 @@ async function commitObjectColorEdit() {
       await commitSource(edited, "Edit object adjustments", true);
       if (session !== objectEditSession) return;
       session.lastCommittedSignature = signature;
+      session.hasCommittedAdjustments = true;
       objectEditDirty = signature !== objectEditSignature();
       renderSourceOverride = null;
       if (objectEditDirty) scheduleObjectColorPreview();
@@ -625,6 +645,7 @@ async function finishObjectEditing(refresh = true) {
   const session = objectEditSession;
   if (!session) return;
   session.aiController?.abort();
+  clearTimeout(objectSaveTimer);
   await settleObjectColorEdit();
   if (session !== objectEditSession) return;
   objectEditing = false;
@@ -636,6 +657,7 @@ async function finishObjectEditing(refresh = true) {
 }
 function discardObjectColorPreview() {
   objectEditSession?.aiController?.abort();
+  clearTimeout(objectSaveTimer);
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
   objectPreviewFrame = 0;
@@ -724,7 +746,7 @@ function renderObjectPanel() {
   }
   const session = objectEditSession;
   $("#panelBody").innerHTML =
-    `<div class="object-identity"><span class="live-edit-dot"></span><div><strong id="objectIdentity">${session.objectLabel ? `Editing: ${esc(session.objectLabel)}` : "Identifying object…"}</strong><small id="objectIdentityStatus" data-state="${session.aiStatus}" role="status">${objectIdentityStatus(session)}</small></div></div><button class="btn accent full done-object-editing" id="doneObjectEditing">Done editing</button>${objectAdjustmentSections()}`;
+    `<div class="object-identity"><span class="live-edit-dot"></span><div><strong id="objectIdentity">Editing object</strong><small id="objectIdentityStatus" data-state="${session.aiStatus}" role="status">${objectIdentityStatus(session)}</small></div></div><button class="btn accent full done-object-editing" id="doneObjectEditing">Done editing</button>${objectAdjustmentSections()}`;
   updateObjectIdentityUI(session);
   $$("[data-object-adjustment]").forEach((element) => {
     const update = () => {
@@ -837,147 +859,6 @@ async function deleteObject() {
   inpaint(work, expandSelection(selectionWithEdge(), 2));
   await commitSource(work.canvas, "Delete object");
 }
-let cloneAnchor = null,
-  cloneSession = null;
-const cloneDrawOverlay = drawObjectOverlay;
-drawObjectOverlay = function () {
-  cloneDrawOverlay();
-  if (!cloneAnchor || state.tool !== "draw" || brush.mode !== "clone") return;
-  const out = $("#objectCanvas"),
-    c = out.getContext("2d"),
-    x = cloneAnchor.x * out.width,
-    y = cloneAnchor.y * out.height;
-  c.save();
-  c.beginPath();
-  c.arc(x, y, 8, 0, Math.PI * 2);
-  c.moveTo(x - 13, y);
-  c.lineTo(x + 13, y);
-  c.moveTo(x, y - 13);
-  c.lineTo(x, y + 13);
-  c.strokeStyle = "#172a47";
-  c.lineWidth = 4;
-  c.stroke();
-  c.strokeStyle = "#fff";
-  c.lineWidth = 1.3;
-  c.stroke();
-  c.restore();
-};
-const cloneRenderDraw = renderDrawPanel;
-renderDrawPanel = function () {
-  cloneRenderDraw();
-  const options = $("#panelBody .tool-options");
-  if (options && !$("#cloneMode")) {
-    const b = document.createElement("button");
-    b.className =
-      "btn" + (brush.mode === "clone" ? " active clone-active" : "");
-    b.id = "cloneMode";
-    b.textContent = "Clone";
-    b.onclick = () => {
-      brush.mode = "clone";
-      state.selectedLayer = null;
-      renderDrawPanel();
-      queueObjectOverlay();
-    };
-    options.append(b);
-  }
-  if (brush.mode === "clone") {
-    $("#panelSubtitle").textContent = "Clone";
-    const color = $("#brushColor")?.closest(".swatch-row");
-    if (color) color.style.display = "none";
-  }
-  queueObjectOverlay();
-};
-function stampClone(p) {
-  if (!cloneSession) return;
-  const s = cloneSession,
-    dest = sourcePoint(p),
-    start = sourcePoint(s.start),
-    dx = dest.x - start.x,
-    dy = dest.y - start.y,
-    sx = s.anchorSource.x + dx,
-    sy = s.anchorSource.y + dy,
-    r = Math.max(1, (brush.size * source.naturalWidth) / 1400 / 2),
-    work = s.work.ctx;
-  work.save();
-  work.beginPath();
-  work.arc(dest.x, dest.y, r, 0, Math.PI * 2);
-  work.clip();
-  work.drawImage(s.sourceSnapshot, dest.x - sx, dest.y - sy);
-  work.restore();
-  const c = canvas.getContext("2d");
-  c.clearRect(0, 0, canvas.width, canvas.height);
-  c.drawImage(s.previewBase, 0, 0);
-  const ox = (p.x - s.start.x) * canvas.width,
-    oy = (p.y - s.start.y) * canvas.height,
-    dx2 = p.x * canvas.width,
-    dy2 = p.y * canvas.height,
-    srcX = cloneAnchor.x * canvas.width + ox,
-    srcY = cloneAnchor.y * canvas.height + oy,
-    rc = (brush.size * canvas.width) / 1400 / 2;
-  c.save();
-  c.beginPath();
-  c.arc(dx2, dy2, rc, 0, Math.PI * 2);
-  c.clip();
-  c.drawImage(s.previewBase, dx2 - srcX, dy2 - srcY);
-  c.restore();
-}
-$("#canvasShell").addEventListener(
-  "pointerdown",
-  (e) => {
-    if (state.tool !== "draw" || brush.mode !== "clone") return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    captureCanvasPointer(e);
-    const p = canvasPoint(e);
-    if (e.altKey || !cloneAnchor) {
-      cloneAnchor = p;
-      if (!e.altKey) toast("Option-click to set clone source");
-      queueObjectOverlay();
-      return;
-    }
-    const work = sourceWork(),
-      sourceSnapshot = document.createElement("canvas");
-    sourceSnapshot.width = work.canvas.width;
-    sourceSnapshot.height = work.canvas.height;
-    sourceSnapshot.getContext("2d").drawImage(work.canvas, 0, 0);
-    const previewBase = document.createElement("canvas");
-    previewBase.width = canvas.width;
-    previewBase.height = canvas.height;
-    previewBase.getContext("2d").drawImage(canvas, 0, 0);
-    cloneSession = {
-      start: p,
-      anchorSource: sourcePoint(cloneAnchor),
-      work,
-      sourceSnapshot,
-      previewBase,
-    };
-    stampClone(p);
-  },
-  true,
-);
-$("#canvasShell").addEventListener(
-  "pointermove",
-  (e) => {
-    if (cloneSession) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      stampClone(canvasPoint(e));
-    }
-  },
-  true,
-);
-addEventListener(
-  "pointerup",
-  (e) => {
-    if (cloneSession) {
-      e.stopImmediatePropagation();
-      const s = cloneSession;
-      cloneSession = null;
-      commitSource(s.work.canvas, "Clone");
-    }
-  },
-  true,
-);
 Object.assign(window.__maverick, {
   selectFreehand,
   selectionWeights,
@@ -993,10 +874,9 @@ Object.assign(window.__maverick, {
     dirty: objectEditDirty,
     active: !!objectEditSession,
     previewing: !!renderSourceOverride,
-    label: objectEditSession?.objectLabel || "",
+    selectionCount: objectSelection?.count || 0,
     aiStatus: objectEditSession?.aiStatus || "",
     aiReply: objectEditSession?.aiReply || "",
     adjustments: objectEditSession?.adjustments || null,
   }),
-  getCloneAnchor: () => cloneAnchor,
 });

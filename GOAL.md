@@ -4,7 +4,7 @@ Make Maverick the easiest local photo editor for precise everyday editing.
 
 ## Golden path
 
-Open a photo → zoom and pan → circle or paint a selection → refine its edge → choose **Edit this object** → see the AI-identified object → adjust it with the full Adjust slider set → undo safely → export.
+Open a photo → zoom and pan → circle or paint an approximate selection → choose **Edit this object** → expand the mask to the whole object → adjust and save live → undo safely → export.
 
 ## Acceptance criteria
 
@@ -12,15 +12,17 @@ Open a photo → zoom and pan → circle or paint a selection → refine its edg
 - **Circle** is the default freehand outline tool; **Paint** creates and extends a pixel selection.
 - Shift-drag adds a Circle selection and Option-drag subtracts one. Paint strokes add automatically; Option paints to erase.
 - Selection add, subtract, invert, feather, and edge expansion/contraction are real pixel operations.
-- **Edit this object** sends a reduced crop through the existing server-only AI route and displays the best-matching object label.
-- AI identification runs only on demand, leaves the user's mask unchanged, discards stale responses, and preserves local editing on failure.
+- **Edit this object** sends a crop with surrounding context through the existing server-only AI route.
+- AI boxes locate the intended object; local connected-foreground expansion selects its full edges even when the box is inaccurate.
+- No object classification or label is shown. Failed AI retains the original outline and all local controls.
 - Selection highlighting stays hidden throughout object editing.
-- Object editing exposes exactly the same 37 sliders as Adjust, including Levels and More adjustments.
-- Sliders update only the selected object during input, leave outside pixels unchanged, and commit once at full source resolution on change.
-- Object adjustments support undo and redo with restored source pixels.
+- Object editing includes the Adjust sliders except **Tint**, for 36 total sliders.
+- Sliders change only the selected object during input and leave outside pixels unchanged.
+- Input changes auto-commit after 160 ms of quiet and on release, with no **Applying adjustments** loader or Apply button.
+- Full-resolution commits create undoable history and auto-save into the current Recent project.
 - IndexedDB keeps the five most recently edited photos with full editable projects.
-- Recent photos appear on the empty start page and in File, and **Edit again** restores their source and layers.
-- Common editor workflows include clone, levels, histogram, straighten, resize, crop, text, layers, and export.
+- Recent photos appear on the empty start page and in File; **Edit again** restores them and the trash button deletes them without opening.
+- Draw contains Brush, Eraser, Circle, and Rectangle, with no Clone section.
 - Brush and shape drawing accept real pointer input without existing layers intercepting the stroke.
 - The interface starts empty and neutral, keeps advanced adjustments visible, and avoids promotional copy.
 - Preview and export share the same renderer.
@@ -28,7 +30,7 @@ Open a photo → zoom and pan → circle or paint a selection → refine its edg
 
 ## Reference workflows
 
-- Adobe Photoshop: object selection, freehand outline, selection brush, feathering, clone, levels, and curves.
+- Adobe Photoshop: object selection, freehand outline, selection brush, feathering, levels, and curves.
 - Photopea: selection add/subtract, invert, expand/contract, feather, layers, masks, and blending.
-- Affinity Photo: freehand selection, selection brush, add/subtract, edge refinement, clone/healing, and selective edits.
+- Affinity Photo: freehand selection, selection brush, add/subtract, edge refinement, and selective edits.
 - Photomator: repair by painting, selective adjustments, crop/straighten, denoise, and color controls.

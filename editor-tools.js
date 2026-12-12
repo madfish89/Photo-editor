@@ -296,24 +296,6 @@ drawObjectOverlay = function () {
     c.stroke();
     c.restore();
   }
-  if (cloneAnchor && state.tool === "draw" && brush.mode === "clone") {
-    const x = cloneAnchor.x * out.width;
-    const y = cloneAnchor.y * out.height;
-    c.save();
-    c.beginPath();
-    c.arc(x, y, 8, 0, Math.PI * 2);
-    c.moveTo(x - 13, y);
-    c.lineTo(x + 13, y);
-    c.moveTo(x, y - 13);
-    c.lineTo(x, y + 13);
-    c.strokeStyle = "#172a47";
-    c.lineWidth = 4;
-    c.stroke();
-    c.strokeStyle = "#fff";
-    c.lineWidth = 1.3;
-    c.stroke();
-    c.restore();
-  }
 };
 
 extractObjectLayer = function (sel = objectSelection) {

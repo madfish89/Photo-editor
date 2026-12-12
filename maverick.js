@@ -1865,7 +1865,7 @@ function recentCard(record) {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(record.updatedAt));
-  return `<button class="recent-card" data-recent-id="${esc(record.id)}"><img src="${record.thumbnail}" alt="" loading="lazy"><span class="recent-card-copy"><strong>${esc(record.name)}</strong><small>${esc(date)}</small><span>Edit again</span></span></button>`;
+  return `<article class="recent-card"><button class="recent-open" data-recent-id="${esc(record.id)}"><img src="${record.thumbnail}" alt="" loading="lazy"><span class="recent-card-copy"><strong>${esc(record.name)}</strong><small>${esc(date)}</small><span>Edit again</span></span></button><button class="recent-delete" data-recent-delete="${esc(record.id)}" aria-label="Delete ${esc(record.name)}" title="Delete photo">${icon("trash")}</button></article>`;
 }
 function renderRecentPhotos(records) {
   const empty = $("#recentEmpty");
@@ -1945,6 +1945,25 @@ async function openRecentProject(id) {
     toast("Recent photo could not be opened");
   }
 }
+async function deleteRecentProject(id) {
+  try {
+    const db = await dbOpen();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("recent", "readwrite");
+      transaction.objectStore("recent").delete(id);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    const records = await getRecentPhotos();
+    if (records.some((record) => record.id === id))
+      throw new Error("Recent photo was not deleted");
+    renderRecentPhotos(records);
+    toast("Removed from recent photos");
+  } catch {
+    toast("Recent photo could not be deleted");
+  }
+}
 async function refreshRecentPhotos() {
   try {
     renderRecentPhotos(await getRecentPhotos());
@@ -1953,6 +1972,13 @@ async function refreshRecentPhotos() {
   }
 }
 document.addEventListener("click", (event) => {
+  const remove = event.target.closest("[data-recent-delete]");
+  if (remove) {
+    event.preventDefault();
+    event.stopPropagation();
+    deleteRecentProject(remove.dataset.recentDelete);
+    return;
+  }
   const card = event.target.closest("[data-recent-id]");
   if (card) openRecentProject(card.dataset.recentId);
 });
@@ -2208,6 +2234,7 @@ window.__maverick = {
   getRecentPhotos,
   showRecentPhotos,
   openRecentProject,
+  deleteRecentProject,
   layerBounds,
   selectSeed,
   selectCircle,
