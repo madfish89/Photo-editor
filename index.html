@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f6f3" />
     <title>Maverick — Photo Editing</title>
-    <link rel="stylesheet" href="base.css?v=20261212-recent" />
-    <link rel="stylesheet" href="maverick.css?v=20261212-recent" />
-    <link rel="stylesheet" href="pro-tools.css?v=20261212-recent" />
-    <link rel="stylesheet" href="fast-tools.css?v=20261212-recent" />
+    <link rel="stylesheet" href="base.css?v=20261212-object-ai" />
+    <link rel="stylesheet" href="maverick.css?v=20261212-object-ai" />
+    <link rel="stylesheet" href="pro-tools.css?v=20261212-object-ai" />
+    <link rel="stylesheet" href="fast-tools.css?v=20261212-object-ai" />
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute">
@@ -159,7 +159,6 @@
       <div class="file-menu" id="fileMenu" hidden>
         <button data-file-action="open">Open photo</button>
         <button data-file-action="save">Save project</button>
-        <button data-file-action="restore">Open saved project</button>
         <button data-file-action="recent">Recent photos</button>
         <button data-file-action="import">Import project</button>
         <button data-file-action="project">Export project</button>
@@ -357,10 +356,12 @@
       hidden
     />
     <div class="toast-stack" id="toasts"></div>
-    <script src="core.js?v=20261212-recent"></script>
-    <script src="maverick.js?v=20261212-recent"></script>
-    <script src="pro-tools.js?v=20261212-recent"></script>
-    <script src="editor-tools.js?v=20261212-recent"></script>
-    <script src="fast-tools.js?v=20261212-recent"></script>
+    <script src="runtime-config.js?v=20261212-object-ai"></script>
+    <script src="core.js?v=20261212-object-ai"></script>
+    <script src="maverick.js?v=20261212-object-ai"></script>
+    <script src="pro-tools.js?v=20261212-object-ai"></script>
+    <script src="editor-tools.js?v=20261212-object-ai"></script>
+    <script src="ollama.js?v=20261212-object-ai"></script>
+    <script src="fast-tools.js?v=20261212-object-ai"></script>
   </body>
 </html>

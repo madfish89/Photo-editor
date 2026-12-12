@@ -692,9 +692,10 @@ function renderFiltersPanel() {
 function addAdvancedControls() {
   const reset = $("#resetAdjustments");
   if (!reset) return;
+  const advanced = ADJUSTMENT_GROUPS.find((group) => group.id === "advanced");
   reset.insertAdjacentHTML(
     "beforebegin",
-    `<section class="panel-section advanced always-open"><h3 class="section-title">More adjustments</h3>${range("noiseReduction", "Noise reduction", 0, 100)}${range("clarity", "Clarity", 0, 100)}${range("dehaze", "Dehaze", 0, 100)}${range("gamma", "Gamma", -100, 100)}${range("red", "Red balance", -100, 100)}${range("green", "Green balance", -100, 100)}${range("blue", "Blue balance", -100, 100)}${range("midtoneContrast", "Midtone contrast", -100, 100)}${range("shadowTint", "Shadow tint", -100, 100)}${range("highlightTint", "Highlight tint", -100, 100)}${range("softGlow", "Soft glow", 0, 100)}${range("posterize", "Posterize", 0, 100)}${range("threshold", "Threshold", 0, 100)}${range("pixelate", "Pixelate", 0, 100)}${range("duotone", "Duotone", 0, 100)}</section>`,
+    `<section class="panel-section advanced always-open"><h3 class="section-title">${advanced.title}</h3>${advanced.controls.map((control) => range(...control)).join("")}</section>`,
   );
   $$(".advanced [data-adj]").forEach((input) => {
     input.oninput = () => {
@@ -1257,7 +1258,8 @@ function drawObjectOverlay() {
     ox.stroke();
     ox.restore();
   }
-  if (!objectSelection || state.tool !== "object" || comparing) return;
+  if (!objectSelection || state.tool !== "object" || comparing || objectEditing)
+    return;
   const sel = objectSelection,
     w = sel.w,
     h = sel.h,
@@ -2126,7 +2128,6 @@ document.addEventListener("click", (e) => {
 const fileActions = {
   open: () => $("#fileInput").click(),
   save: () => saveProject(true),
-  restore: restoreProject,
   recent: showRecentPhotos,
   import: () => $("#projectInput").click(),
   project: downloadProject,

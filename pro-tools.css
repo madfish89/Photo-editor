@@ -54,6 +54,43 @@
   width: 52px;
   height: 32px;
 }
+.object-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #dce5f2;
+  border-radius: 8px;
+  background: #f5f8fc;
+}
+.object-identity strong,
+.object-identity small {
+  display: block;
+}
+.object-identity strong {
+  color: #233a5e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.object-identity small {
+  margin-top: 3px;
+  color: #6c747d;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.live-edit-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #30a46c;
+  box-shadow: 0 0 0 3px #30a46c1a;
+}
+.done-object-editing {
+  margin-bottom: 16px;
+}
 .canvas-shell {
   will-change: transform;
 }

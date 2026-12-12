@@ -72,30 +72,6 @@ renderPanel = function () {
     histogram.setAttribute("aria-label", "Histogram");
     $("#panelBody").prepend(histogram);
   }
-  const advanced = $(".advanced");
-  if (advanced && !$("#levelsControls")) {
-    const levels = document.createElement("div");
-    levels.id = "levelsControls";
-    levels.className = "levels-group";
-    levels.innerHTML =
-      range("levelsBlack", "Black point", 0, 100) +
-      range("levelsWhite", "White point", 0, 100);
-    advanced.insertBefore(levels, advanced.children[1] || null);
-    levels.querySelectorAll("[data-adj]").forEach((input) => {
-      input.oninput = () => {
-        const key = input.dataset.adj;
-        state.adj[key] = +input.value;
-        $("#value-" + key).textContent = input.value;
-        input.style.setProperty("--fill", input.value + "%");
-        state.filter = "Custom";
-        scheduleRender();
-      };
-      input.onchange = () => {
-        pushHistory("Levels");
-        drawHistogram();
-      };
-    });
-  }
   drawHistogram();
 };
 
@@ -193,7 +169,12 @@ drawObjectOverlay = function () {
   out.height = canvas.height;
   const c = out.getContext("2d");
   c.clearRect(0, 0, out.width, out.height);
-  if (objectSelection && state.tool === "object" && !comparing) {
+  if (
+    objectSelection &&
+    state.tool === "object" &&
+    !comparing &&
+    !objectEditing
+  ) {
     const sel = objectSelection;
     const maskCanvas = document.createElement("canvas");
     maskCanvas.width = sel.w;

@@ -23,6 +23,69 @@ const DEFAULTS = {
   grayscale: 0,
   invert: 0,
 };
+const ADJUSTMENT_GROUPS = [
+  {
+    id: "light",
+    title: "Light",
+    controls: [
+      ["exposure", "Exposure", -100, 100, 1],
+      ["brightness", "Brightness", -100, 100, 1],
+      ["contrast", "Contrast", -100, 100, 1],
+      ["highlights", "Highlights", -100, 100, 1],
+      ["shadows", "Shadows", -100, 100, 1],
+      ["whites", "Whites", -100, 100, 1],
+      ["blacks", "Blacks", -100, 100, 1],
+    ],
+  },
+  {
+    id: "color",
+    title: "Color",
+    controls: [
+      ["saturation", "Saturation", -100, 100, 1],
+      ["vibrance", "Vibrance", -100, 100, 1],
+      ["temperature", "Temperature", -100, 100, 1],
+      ["tint", "Tint", -100, 100, 1],
+      ["hue", "Hue", -180, 180, 1],
+    ],
+  },
+  {
+    id: "effects",
+    title: "Effects",
+    controls: [
+      ["sharpness", "Sharpness", 0, 100, 1],
+      ["blur", "Blur", 0, 100, 1],
+      ["fade", "Fade", 0, 100, 1],
+      ["grain", "Grain", 0, 100, 1],
+      ["vignette", "Vignette", 0, 100, 1],
+      ["sepia", "Sepia", 0, 100, 1],
+      ["grayscale", "Black & white", 0, 100, 1],
+      ["invert", "Invert", 0, 100, 1],
+    ],
+  },
+  {
+    id: "advanced",
+    title: "More adjustments",
+    controls: [
+      ["levelsBlack", "Black point", 0, 100, 1],
+      ["levelsWhite", "White point", 0, 100, 1],
+      ["noiseReduction", "Noise reduction", 0, 100, 1],
+      ["clarity", "Clarity", 0, 100, 1],
+      ["dehaze", "Dehaze", 0, 100, 1],
+      ["gamma", "Gamma", -100, 100, 1],
+      ["red", "Red balance", -100, 100, 1],
+      ["green", "Green balance", -100, 100, 1],
+      ["blue", "Blue balance", -100, 100, 1],
+      ["midtoneContrast", "Midtone contrast", -100, 100, 1],
+      ["shadowTint", "Shadow tint", -100, 100, 1],
+      ["highlightTint", "Highlight tint", -100, 100, 1],
+      ["softGlow", "Soft glow", 0, 100, 1],
+      ["posterize", "Posterize", 0, 100, 1],
+      ["threshold", "Threshold", 0, 100, 1],
+      ["pixelate", "Pixelate", 0, 100, 1],
+      ["duotone", "Duotone", 0, 100, 1],
+    ],
+  },
+];
 const state = {
   adj: { ...DEFAULTS },
   rotation: 0,
@@ -368,8 +431,14 @@ function renderAdjustPanel() {
   $("#panelTitle").textContent = "Adjust";
   $("#panelSubtitle").textContent =
     state.filter === "Original" ? "" : state.filter;
+  const sections = ADJUSTMENT_GROUPS.filter((group) => group.id !== "advanced")
+    .map(
+      (group) =>
+        `<section class="panel-section"><h3 class="section-title">${group.title} <button data-reset-group="${group.id}">Reset</button></h3>${group.controls.map((control) => range(...control)).join("")}</section>`,
+    )
+    .join("");
   $("#panelBody").innerHTML =
-    `<section class="panel-section"><h3 class="section-title">Light <button data-reset-group="light">Reset</button></h3>${range("exposure", "Exposure")}${range("brightness", "Brightness")}${range("contrast", "Contrast")}${range("highlights", "Highlights")}${range("shadows", "Shadows")}${range("whites", "Whites")}${range("blacks", "Blacks")}</section><section class="panel-section"><h3 class="section-title">Color <button data-reset-group="color">Reset</button></h3>${range("saturation", "Saturation")}${range("vibrance", "Vibrance")}${range("temperature", "Temperature")}${range("tint", "Tint")}${range("hue", "Hue", -180, 180)}</section><section class="panel-section"><h3 class="section-title">Effects <button data-reset-group="effects">Reset</button></h3>${range("sharpness", "Sharpness", 0, 100)}${range("blur", "Blur", 0, 100)}${range("fade", "Fade", 0, 100)}${range("grain", "Grain", 0, 100)}${range("vignette", "Vignette", 0, 100)}${range("sepia", "Sepia", 0, 100)}${range("grayscale", "Black & white", 0, 100)}${range("invert", "Invert", 0, 100)}</section><button class="btn full" id="resetAdjustments">Reset all adjustments</button>`;
+    `${sections}<button class="btn full" id="resetAdjustments">Reset all adjustments</button>`;
   bindPanelControls();
 }
 function renderCropPanel() {

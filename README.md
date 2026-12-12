@@ -1,15 +1,16 @@
 # Maverick Photo Editing
 
-A local, multi-file photo editor with manual object selection, live recoloring, drawing, layers, and export. The editor does not load a browser AI module or make model requests.
+A local, multi-file photo editor with Circle/Paint selection, AI object identification, selective adjustments, drawing, layers, and export.
 
 ## Golden path
 
 1. Choose **Open** or drop in a JPG, PNG, WebP, GIF, or AVIF.
 2. Zoom with the mouse wheel and pan while holding Space.
 3. Use **Object → Circle** or **Paint** to select part of the photo.
-4. Choose **Edit this object** and adjust its color live.
-5. Undo/redo and hold **Compare** to check the result.
-6. Choose **Export** for PNG, JPG, or WebP at 0.5×, 1×, or 2×.
+4. Choose **Edit this object**. Maverick sends a small crop of the outlined area for AI identification.
+5. Adjust the identified object with the same 37 sliders available on **Adjust**.
+6. Undo/redo and hold **Compare** to check the result.
+7. Choose **Export** for PNG, JPG, or WebP at 0.5×, 1×, or 2×.
 
 ## Object editing
 
@@ -18,12 +19,22 @@ A local, multi-file photo editor with manual object selection, live recoloring, 
 - **Paint** creates a precise selection. Strokes add automatically; Option paints to erase.
 - **Edge** expands or contracts the selection. **Feather** softens its transition.
 - **Invert** selects the opposite pixels; **Clear** removes the selection.
-- **Edit this object** opens the live color editor after selection is complete.
-- Choose an exact color with the color picker or a named option from **Tint**.
-- **Hue**, **Saturation**, **Lightness**, and **Strength** update the preview during input.
-- Color changes use the original selected colors as their base, so repeated adjustments do not compound.
-- Completed adjustments commit at full source resolution and create undoable history entries.
-- **Move**, **Duplicate**, and **Delete** remain available in the object editor.
+- **Edit this object** sends a reduced crop of the selection to the configured AI route and displays the best-matching object label.
+- AI identification does not change the mask or block editing. If it fails, the local selection and all controls remain usable.
+- The selection highlight is hidden throughout editing so the image stays clear.
+- The Object editor has the complete **Adjust** slider set: Light, Color, Effects, Black/White point, and More adjustments.
+- Each slider updates only the selected object during `input`; pixels outside the mask remain unchanged.
+- On `change`, the adjustment commits once at full source resolution and creates undoable history.
+- **Done editing** returns to the selection tools.
+
+## AI identification
+
+- `runtime-config.js` contains only the public Cloudflare Worker endpoint, never an API key.
+- AI requests happen only after **Edit this object**; there is no separate Detect button or automatic selection-time request.
+- The browser sends a cropped JPEG thumbnail through the existing Worker, which uses `deepseek-v4.1-flash` and returns a label and bounding box.
+- The Ollama key remains in the Worker secret or local server environment. Local adjustments do not require an AI response.
+- The deployed Worker health route is `https://maverick-ollama.maverickroneal.workers.dev/health`.
+- To use the local Node AI route instead, clear `MAVERICK_OLLAMA_ENDPOINT` and run `node --env-file=.env server.js` with `OLLAMA_API_KEY` in the gitignored `.env` file.
 
 ## Recent photos and saving
 
@@ -32,11 +43,11 @@ A local, multi-file photo editor with manual object selection, live recoloring, 
 - Further edits to the same photo update its existing recent entry.
 - Open a recent photo from the empty start page or **File → Recent photos → Edit again**.
 - Recent storage is specific to this browser and site origin. Clearing site data removes it.
-- The current project also auto-saves to IndexedDB. **File → Export project** creates a portable `.maverick.json` backup.
+- The current project auto-saves to IndexedDB. **File → Export project** creates a portable `.maverick.json` backup.
 
 ## Other editing tools
 
-- **Adjust:** photographic controls, expanded advanced adjustments, live histogram, and levels.
+- **Adjust:** the same photographic controls used by Object, plus a live histogram.
 - **Crop:** aspect ratios, rotation, flipping, and straightening.
 - **Draw:** Brush, Eraser, Clone, Circle, and Rectangle. Paint and shapes default to black.
 - Brush strokes work over existing shapes without accidentally moving the shape.
@@ -51,7 +62,7 @@ npm install
 npm start
 ```
 
-Open `http://127.0.0.1:3000`. No AI key is required for the editor. Keep the HTML, CSS, and JavaScript files together.
+Open `http://127.0.0.1:3000`. The configured Worker provides AI identification without a browser key. Keep the HTML, CSS, and JavaScript files together.
 
 ## Shortcuts
 
@@ -64,27 +75,29 @@ Open `http://127.0.0.1:3000`. No AI key is required for the editor. Keep the HTM
 ## Project structure
 
 - `index.html`: interface, recent-photo containers, and SVG icons
-- `base.css`, `core.js`: base styling, shared renderer, input, and history
+- `base.css`, `core.js`: base styling, shared adjustment definitions, renderer, input, and history
 - `maverick.css`, `maverick.js`: drawing, layers, projects, and recent-photo storage
-- `pro-tools.css`, `pro-tools.js`: Circle/Paint selection and live object color
-- `editor-tools.js`: histogram, levels, straightening, and resizing
+- `pro-tools.css`, `pro-tools.js`: Circle/Paint selection, selective adjustments, and edit sessions
+- `editor-tools.js`: histogram, levels processing, straightening, resizing, and transform-aware overlay
+- `ollama.js`: cropped object-identification requests and result selection
+- `runtime-config.js`: public AI endpoint only
+- `shared/ollama-detection.js`: backend-neutral model request and response parsing
 - `fast-tools.css`, `fast-tools.js`: loaders, reduced-size live rendering, and selection history
-- `server.js`: local development server
+- `server.js`: local static server and optional local AI route
 
 Run `python3 build.py` to package the project as `maverick-photo-editing.zip` beside the project folder. Secret files and dependencies are excluded; run `npm install` after extraction. The build does not commit or push to Git.
 
 ## Verification
-
-Run syntax and packaging checks with:
 
 ```sh
 node --check core.js
 node --check maverick.js
 node --check pro-tools.js
 node --check editor-tools.js
+node --check ollama.js
 node --check fast-tools.js
 python3 -m py_compile build.py
 python3 build.py
 ```
 
-Browser verification covers real PNG input, Circle and Paint pointer handlers, live color edits, full-resolution rendering, undo, Draw over existing layers, recent-project restore, the five-photo limit, mobile layout, and export.
+Browser verification covers real PNG input, Circle selection, real AI identification, persistent unhighlighted editing, parity of all 37 sliders, selective live pixels, undo/redo, offline fallback, recent-project restore, and export.

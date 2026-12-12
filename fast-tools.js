@@ -56,7 +56,7 @@ function withLoading(fn, label) {
 
 const fastLoadImage = loadImage;
 loadImage = withLoading(fastLoadImage, "Opening photo");
-recolorObject = withLoading(recolorObject, "Applying color");
+recolorObject = withLoading(recolorObject, "Applying adjustments");
 moveObject = withLoading(moveObject, "Moving object");
 deleteObject = withLoading(deleteObject, "Removing object");
 duplicateObject = withLoading(duplicateObject, "Duplicating object");
@@ -79,7 +79,11 @@ renderToCanvas = function (target, options = {}) {
 document.addEventListener(
   "input",
   (event) => {
-    if (!event.target.matches("[data-adj], [data-object-setting], #straighten"))
+    if (
+      !event.target.matches(
+        "[data-adj], [data-object-setting], [data-object-adjustment], #straighten",
+      )
+    )
       return;
     fastPreview = true;
     clearTimeout(previewSettleTimer);

@@ -1,14 +1,8 @@
-/* Maverick precision selection and selective color */
+/* Maverick precision selection and selective adjustments */
 Object.assign(objectSettings, {
   feather: 0,
   edge: 0,
   selectionSize: 42,
-  temperature: 0,
-  tint: 0,
-  color: "#3e63dd",
-  colorActive: false,
-  colorStrength: 100,
-  tintPreset: "none",
 });
 let lassoDrag = null,
   selectionPaint = null,
@@ -19,19 +13,6 @@ let lassoDrag = null,
   objectEditDirty = false,
   objectPreviewFrame = 0,
   objectPreviewTimer = 0;
-const OBJECT_TINTS = [
-  ["none", "No tint"],
-  ["custom", "Custom color"],
-  ["#e5484d", "Red"],
-  ["#f76b15", "Orange"],
-  ["#f5b700", "Gold"],
-  ["#30a46c", "Green"],
-  ["#12a594", "Teal"],
-  ["#3e63dd", "Blue"],
-  ["#8e4ec6", "Purple"],
-  ["#d6409f", "Pink"],
-  ["#ad7f58", "Brown"],
-];
 function queueObjectOverlay() {
   if (overlayFrame) return;
   overlayFrame = requestAnimationFrame(() => {
@@ -409,32 +390,41 @@ addEventListener(
   },
   true,
 );
-function resetObjectColorControls() {
-  Object.assign(objectSettings, {
-    hue: 0,
-    saturation: 100,
-    lightness: 0,
-    temperature: 0,
-    tint: 0,
-    color: "#3e63dd",
-    colorActive: false,
-    colorStrength: 100,
-    tintPreset: "none",
-  });
+function objectEditSignature(session = objectEditSession) {
+  return JSON.stringify(session?.adjustments || {});
 }
-function objectColorSignature() {
-  return JSON.stringify([
-    objectSettings.colorActive,
-    objectSettings.color,
-    objectSettings.hue,
-    objectSettings.saturation,
-    objectSettings.lightness,
-    objectSettings.colorStrength,
-  ]);
+function objectAdjustmentRange(key, label, min, max, step = 1) {
+  const value = objectEditSession?.adjustments[key] ?? DEFAULTS[key] ?? 0;
+  return `<div class="control"><div class="control-label"><label for="object-adj-${key}">${label}</label><output class="control-value" id="object-adj-${key}-value">${value}</output></div><input id="object-adj-${key}" data-object-adjustment="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}" style="--fill:${((value - min) / (max - min)) * 100}%"></div>`;
 }
-function hexRgb(hex) {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+function objectAdjustmentSections() {
+  return ADJUSTMENT_GROUPS.map(
+    (group) =>
+      `<section class="panel-section ${group.id === "advanced" ? "advanced always-open" : ""}"><h3 class="section-title">${group.title}</h3>${group.controls.map((control) => objectAdjustmentRange(...control)).join("")}</section>`,
+  ).join("");
+}
+function objectIdentityStatus(session) {
+  return (
+    {
+      identifying: "AI is guessing this object",
+      ready: "AI match",
+      "no-match": "No AI match · using your selection",
+      unavailable: "AI unavailable · using your selection",
+    }[session.aiStatus] || "Using your selection"
+  );
+}
+function updateObjectIdentityUI(session) {
+  if (session !== objectEditSession) return;
+  const identity = $("#objectIdentity");
+  const status = $("#objectIdentityStatus");
+  if (identity)
+    identity.textContent = session.objectLabel
+      ? `Editing: ${session.objectLabel}`
+      : "Identifying object…";
+  if (status) {
+    status.textContent = objectIdentityStatus(session);
+    status.dataset.state = session.aiStatus;
+  }
 }
 function objectMaskCanvas(selection) {
   const mask = document.createElement("canvas");
@@ -452,23 +442,6 @@ function objectMaskCanvas(selection) {
   context.putImageData(image, 0, 0);
   return mask;
 }
-function selectionMeanLightness(image, selection) {
-  const pixels = image.data;
-  const box = selection.bbox;
-  let total = 0;
-  let count = 0;
-  for (let y = box.y; y < box.y + box.h; y++)
-    for (let x = box.x; x < box.x + box.w; x++) {
-      const i = y * selection.w + x;
-      if (selection.mask[i] !== 1) continue;
-      const j = i * 4;
-      const high = Math.max(pixels[j], pixels[j + 1], pixels[j + 2]);
-      const low = Math.min(pixels[j], pixels[j + 1], pixels[j + 2]);
-      total += (high + low) / 510;
-      count++;
-    }
-  return count ? total / count : 0.5;
-}
 function renderObjectColorCanvas(session, maxSize = Infinity) {
   const scale = Math.min(1, maxSize / Math.max(session.w, session.h));
   const width = Math.max(1, Math.round(session.w * scale));
@@ -479,6 +452,17 @@ function renderObjectColorCanvas(session, maxSize = Infinity) {
   const context = output.getContext("2d", { willReadFrequently: true });
   context.imageSmoothingQuality = "high";
   context.drawImage(session.baseSource, 0, 0, width, height);
+  const adjusted = document.createElement("canvas");
+  adjusted.width = width;
+  adjusted.height = height;
+  const adjustedContext = adjusted.getContext("2d", {
+    willReadFrequently: true,
+  });
+  adjustedContext.imageSmoothingQuality = "high";
+  adjustedContext.filter = adjustmentFilter(session.adjustments);
+  adjustedContext.drawImage(session.baseSource, 0, 0, width, height);
+  adjustedContext.filter = "none";
+  processPixels(adjusted, session.adjustments);
   const scaledMask = document.createElement("canvas");
   scaledMask.width = width;
   scaledMask.height = height;
@@ -498,38 +482,24 @@ function renderObjectColorCanvas(session, maxSize = Infinity) {
   const regionWidth = x1 - x0;
   const regionHeight = y1 - y0;
   const image = context.getImageData(x0, y0, regionWidth, regionHeight);
+  const adjustedImage = adjustedContext.getImageData(
+    x0,
+    y0,
+    regionWidth,
+    regionHeight,
+  );
   const mask = maskContext.getImageData(x0, y0, regionWidth, regionHeight).data;
   const pixels = image.data;
-  const target = hexRgb(objectSettings.color);
-  const [targetHue, targetSaturation, targetLightness] = rgbHsl(...target);
-  const strength = objectSettings.colorStrength / 100;
+  const adjustedPixels = adjustedImage.data;
   for (let i = 0; i < regionWidth * regionHeight; i++) {
     const j = i * 4;
-    const weight = (mask[j + 3] / 255) * strength;
+    const weight = mask[j + 3] / 255;
     if (!weight || !pixels[j + 3]) continue;
-    let [hue, saturation, lightness] = rgbHsl(
-      pixels[j],
-      pixels[j + 1],
-      pixels[j + 2],
-    );
-    if (objectSettings.colorActive) {
-      hue = targetHue + objectSettings.hue / 360;
-      saturation = clamp(
-        (targetSaturation * objectSettings.saturation) / 100,
-        0,
-        1,
-      );
-    } else {
-      hue += objectSettings.hue / 360;
-      saturation = clamp((saturation * objectSettings.saturation) / 100, 0, 1);
-    }
-    if (objectSettings.colorActive)
-      lightness = targetLightness + (lightness - session.meanLightness);
-    lightness = clamp(lightness + objectSettings.lightness / 200, 0, 1);
-    const rgb = hslRgb(hue, saturation, lightness);
-    pixels[j] = pixels[j] * (1 - weight) + rgb[0] * weight;
-    pixels[j + 1] = pixels[j + 1] * (1 - weight) + rgb[1] * weight;
-    pixels[j + 2] = pixels[j + 2] * (1 - weight) + rgb[2] * weight;
+    pixels[j] = pixels[j] * (1 - weight) + adjustedPixels[j] * weight;
+    pixels[j + 1] =
+      pixels[j + 1] * (1 - weight) + adjustedPixels[j + 1] * weight;
+    pixels[j + 2] =
+      pixels[j + 2] * (1 - weight) + adjustedPixels[j + 2] * weight;
   }
   context.putImageData(image, x0, y0);
   return output;
@@ -537,7 +507,7 @@ function renderObjectColorCanvas(session, maxSize = Infinity) {
 function scheduleObjectColorPreview() {
   const session = objectEditSession;
   if (!session) return;
-  objectEditDirty = objectColorSignature() !== session.lastCommittedSignature;
+  objectEditDirty = objectEditSignature() !== session.lastCommittedSignature;
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
   const preview = () => {
@@ -555,33 +525,61 @@ function scheduleObjectColorPreview() {
 }
 function startObjectEditing() {
   if (!objectSelection?.count) return;
-  resetObjectColorControls();
   lassoDrag = null;
   selectionPaint = null;
   selectionCursor = null;
-  const baseSelection = selectionWithEdge();
-  const selection = expandSelection(baseSelection, 1);
-  const meanLightness = selectionMeanLightness(
-    sourceWork().data,
-    baseSelection,
-  );
+  const selection = expandSelection(selectionWithEdge(), 1);
   objectEditSession = {
     baseSource: source,
     w: source.naturalWidth,
     h: source.naturalHeight,
     selection,
-    meanLightness,
     maskCanvas: objectMaskCanvas(selection),
+    adjustments: { ...DEFAULTS },
+    objectLabel: "",
+    aiStatus: "identifying",
+    aiReply: "",
+    aiController: null,
     lastCommittedSignature: "",
     committing: null,
     commitRequested: false,
   };
-  objectEditSession.lastCommittedSignature = objectColorSignature();
+  objectEditSession.lastCommittedSignature = objectEditSignature();
   objectEditDirty = false;
   objectEditing = true;
   renderSourceOverride = null;
   renderObjectPanel();
+  queueObjectOverlay();
   scheduleRender();
+  startObjectIdentification(objectEditSession);
+}
+async function startObjectIdentification(session) {
+  if (typeof identifyOutlinedObject !== "function") {
+    session.aiStatus = "unavailable";
+    session.objectLabel = "Object";
+    updateObjectIdentityUI(session);
+    return;
+  }
+  session.aiController = new AbortController();
+  const timeout = setTimeout(() => session.aiController.abort(), 15000);
+  if (typeof beginLoading === "function") beginLoading("Identifying object");
+  try {
+    const result = await identifyOutlinedObject(session.selection, {
+      signal: session.aiController.signal,
+    });
+    if (session !== objectEditSession) return;
+    session.aiReply = result.reply || "";
+    session.objectLabel = result.label || "Object";
+    session.aiStatus = result.label ? "ready" : "no-match";
+  } catch (error) {
+    if (session !== objectEditSession) return;
+    session.objectLabel = "Object";
+    session.aiStatus = "unavailable";
+  } finally {
+    clearTimeout(timeout);
+    updateObjectIdentityUI(session);
+    if (typeof endLoading === "function") endLoading();
+  }
 }
 async function commitObjectColorEdit() {
   const session = objectEditSession;
@@ -595,13 +593,13 @@ async function commitObjectColorEdit() {
     do {
       session.commitRequested = false;
       if (!objectEditDirty || session !== objectEditSession) continue;
-      const signature = objectColorSignature();
+      const signature = objectEditSignature();
       const edited = renderObjectColorCanvas(session);
       renderSourceOverride = edited;
-      await commitSource(edited, "Edit object color", true);
+      await commitSource(edited, "Edit object adjustments", true);
       if (session !== objectEditSession) return;
       session.lastCommittedSignature = signature;
-      objectEditDirty = signature !== objectColorSignature();
+      objectEditDirty = signature !== objectEditSignature();
       renderSourceOverride = null;
       if (objectEditDirty) scheduleObjectColorPreview();
     } while (session.commitRequested && session === objectEditSession);
@@ -626,6 +624,7 @@ async function settleObjectColorEdit() {
 async function finishObjectEditing(refresh = true) {
   const session = objectEditSession;
   if (!session) return;
+  session.aiController?.abort();
   await settleObjectColorEdit();
   if (session !== objectEditSession) return;
   objectEditing = false;
@@ -636,6 +635,7 @@ async function finishObjectEditing(refresh = true) {
   scheduleRender();
 }
 function discardObjectColorPreview() {
+  objectEditSession?.aiController?.abort();
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
   objectPreviewFrame = 0;
@@ -666,12 +666,14 @@ function duplicateObject() {
   scheduleRender();
 }
 function renderObjectPanel() {
-  $("#panelTitle").textContent = "Object";
+  $("#panelTitle").textContent = objectEditing ? "Edit object" : "Object";
   const hasSelection = !!objectSelection?.count;
   const disabled = hasSelection ? "" : "disabled";
-  $("#panelSubtitle").textContent = hasSelection
-    ? `${objectEditing ? "Live · " : ""}${objectSelection.count.toLocaleString()} px`
-    : "";
+  $("#panelSubtitle").textContent = objectEditing
+    ? "Live · unhighlighted"
+    : hasSelection
+      ? `${objectSelection.count.toLocaleString()} px`
+      : "";
   if (!objectEditing) {
     const modes = [
       ["lasso", "Circle"],
@@ -688,76 +690,23 @@ function renderObjectPanel() {
         queueObjectOverlay();
       };
     });
-  } else {
-    $("#panelBody").innerHTML =
-      `<div class="live-edit-label"><span></span>Live preview</div><section class="panel-section object-color-editor"><h3 class="section-title">Color</h3><div class="swatch-row"><label for="objectColor">Color</label><input type="color" id="objectColor" value="${objectSettings.color}"></div><label class="field-label" for="objectTint">Tint</label><select class="select-field" id="objectTint">${OBJECT_TINTS.map(([value, name]) => `<option value="${value}" ${objectSettings.tintPreset === value ? "selected" : ""}>${name}</option>`).join("")}</select>${objectRange("hue", "Hue", -180, 180)}${objectRange("saturation", "Saturation", 0, 200)}${objectRange("lightness", "Lightness", -100, 100)}${objectRange("colorStrength", "Strength", 0, 100)}<button class="btn full" id="resetObjectColor">Reset color</button></section><section class="panel-section"><h3 class="section-title">Object actions</h3><div class="tool-options"><button class="btn" id="moveObject">Move</button><button class="btn" id="duplicateObject">Duplicate</button><button class="btn danger" id="deleteObject">Delete</button></div></section><button class="btn accent full" id="doneObjectEditing">Done editing</button>`;
-    const colorInput = $("#objectColor");
-    const tintInput = $("#objectTint");
-    const updateColor = () => {
-      objectSettings.color = colorInput.value;
-      objectSettings.colorActive = true;
-      objectSettings.tintPreset = "custom";
-      tintInput.value = "custom";
-      scheduleObjectColorPreview();
-    };
-    colorInput.oninput = updateColor;
-    colorInput.onchange = async () => {
-      updateColor();
-      await recolorObject();
-    };
-    tintInput.onchange = async () => {
-      objectSettings.tintPreset = tintInput.value;
-      objectSettings.colorActive = !["none"].includes(tintInput.value);
-      if (tintInput.value !== "none")
-        objectSettings.color =
-          tintInput.value === "custom" ? colorInput.value : tintInput.value;
-      colorInput.value = objectSettings.color;
-      scheduleObjectColorPreview();
-      await recolorObject();
-    };
-    $("#resetObjectColor").onclick = async () => {
-      resetObjectColorControls();
-      renderObjectPanel();
-      scheduleObjectColorPreview();
-      await recolorObject();
-    };
-    $("#doneObjectEditing").onclick = () => finishObjectEditing();
-    $("#moveObject").onclick = async () => {
-      await finishObjectEditing();
-      await moveObject();
-    };
-    $("#duplicateObject").onclick = async () => {
-      await finishObjectEditing();
-      await duplicateObject();
-    };
-    $("#deleteObject").onclick = async () => {
-      await finishObjectEditing();
-      await deleteObject();
-    };
-  }
-  $$("[data-object-setting]").forEach((element) => {
-    const update = () => {
-      const key = element.dataset.objectSetting;
-      objectSettings[key] = +element.value;
-      $(`#object-${key}-value`).textContent = element.value;
-      element.style.setProperty(
-        "--fill",
-        ((element.value - element.min) / (element.max - element.min)) * 100 +
-          "%",
-      );
-      if (["hue", "saturation", "lightness", "colorStrength"].includes(key))
-        scheduleObjectColorPreview();
-    };
-    element.oninput = update;
-    element.onchange = async () => {
-      update();
-      const key = element.dataset.objectSetting;
-      if (key === "edge") updateEdgeSelection();
-      if (["hue", "saturation", "lightness", "colorStrength"].includes(key))
-        await recolorObject();
-    };
-  });
-  if (!objectEditing) {
+    $$("[data-object-setting]").forEach((element) => {
+      const update = () => {
+        const key = element.dataset.objectSetting;
+        objectSettings[key] = +element.value;
+        $(`#object-${key}-value`).textContent = element.value;
+        element.style.setProperty(
+          "--fill",
+          ((element.value - element.min) / (element.max - element.min)) * 100 +
+            "%",
+        );
+      };
+      element.oninput = update;
+      element.onchange = () => {
+        update();
+        if (element.dataset.objectSetting === "edge") updateEdgeSelection();
+      };
+    });
     $("#clearObject").onclick = () => {
       objectSelection = null;
       renderObjectPanel();
@@ -771,7 +720,32 @@ function renderObjectPanel() {
       finalizeSelection(mask, objectSelection.mode, objectSelection.seed);
     };
     $("#editObject").onclick = startObjectEditing;
+    return;
   }
+  const session = objectEditSession;
+  $("#panelBody").innerHTML =
+    `<div class="object-identity"><span class="live-edit-dot"></span><div><strong id="objectIdentity">${session.objectLabel ? `Editing: ${esc(session.objectLabel)}` : "Identifying object…"}</strong><small id="objectIdentityStatus" data-state="${session.aiStatus}" role="status">${objectIdentityStatus(session)}</small></div></div><button class="btn accent full done-object-editing" id="doneObjectEditing">Done editing</button>${objectAdjustmentSections()}`;
+  updateObjectIdentityUI(session);
+  $$("[data-object-adjustment]").forEach((element) => {
+    const update = () => {
+      if (session !== objectEditSession) return;
+      const key = element.dataset.objectAdjustment;
+      session.adjustments[key] = +element.value;
+      $(`#object-adj-${key}-value`).textContent = element.value;
+      element.style.setProperty(
+        "--fill",
+        ((element.value - element.min) / (element.max - element.min)) * 100 +
+          "%",
+      );
+      scheduleObjectColorPreview();
+    };
+    element.oninput = update;
+    element.onchange = async () => {
+      update();
+      await recolorObject();
+    };
+  });
+  $("#doneObjectEditing").onclick = () => finishObjectEditing();
 }
 /* Feathered extraction, object move/delete refinement, and clone */
 function extractObjectLayer(sel = objectSelection) {
@@ -1019,6 +993,10 @@ Object.assign(window.__maverick, {
     dirty: objectEditDirty,
     active: !!objectEditSession,
     previewing: !!renderSourceOverride,
+    label: objectEditSession?.objectLabel || "",
+    aiStatus: objectEditSession?.aiStatus || "",
+    aiReply: objectEditSession?.aiReply || "",
+    adjustments: objectEditSession?.adjustments || null,
   }),
   getCloneAnchor: () => cloneAnchor,
 });
