@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "maverick-ollama",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-11",
+  "workers_dev": true,
+  "vars": {
+    "ALLOWED_ORIGIN": "https://madfish89.github.io",
+  },
+  "secrets": {
+    "required": ["OLLAMA_API_KEY"],
+  },
+  "observability": {
+    "enabled": true,
+  },
+}

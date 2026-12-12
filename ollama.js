@@ -16,9 +16,13 @@ function detectionThumbnail(maxSize = 768) {
 }
 
 async function detectWithOllama(region = null) {
-  if (location.protocol === "file:")
+  const configured = window.MAVERICK_OLLAMA_ENDPOINT?.trim();
+  if (!configured && location.protocol === "file:")
     throw new Error("Run npm start to use Ollama detection");
-  const response = await fetch("/api/ollama/detect", {
+  if (!configured && location.hostname.endsWith("github.io"))
+    throw new Error("Set the Cloudflare Worker URL in runtime-config.js");
+  const endpoint = configured || "/api/ollama/detect";
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ image: detectionThumbnail(), region }),

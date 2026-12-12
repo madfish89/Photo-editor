@@ -1,6 +1,6 @@
 # Maverick Photo Editing
 
-A local, multi-file photo editor. Keep the project files together and open `index.html` in a modern browser for offline editing. Ollama object detection requires the included local server and an API key.
+A multi-file photo editor that works offline for local editing. Ollama object detection uses the included Cloudflare Worker or the local Node server. Keep the files together when deploying the static site.
 
 ## Golden path
 
@@ -20,6 +20,7 @@ A local, multi-file photo editor. Keep the project files together and open `inde
 - **Invert** selects the opposite pixels.
 - **Apply color** adjusts hue, saturation, lightness, temperature, and tint.
 - **Move**, **Duplicate**, and **Delete** preserve undo history.
+- **Detect** uses `mimo-v2.6-flash` vision detection and refines returned boxes into local pixel masks.
 
 ## Other editing tools
 
@@ -31,25 +32,52 @@ A local, multi-file photo editor. Keep the project files together and open `inde
 - **Layers:** movement, visibility, locking, opacity, rotation, ordering, duplication, and blend modes.
 - **File → Image size:** aspect-locked or custom resizing.
 
-## Ollama object detection
+## Cloudflare deployment
+
+The deployed Worker is:
+
+```text
+https://maverick-ollama.maverickroneal.workers.dev
+```
+
+Its health route is `/health`; detection is `/api/ollama/detect`. `runtime-config.js` already contains the full detection endpoint. The Worker accepts browser requests from `https://madfish89.github.io` and the local development origins.
+
+The Ollama key is an encrypted Cloudflare secret named `OLLAMA_API_KEY`. It is not in browser code, Wrangler configuration, Git, or the project ZIP.
+
+To redeploy after changes:
+
+```sh
+cd cloudflare
+npm install
+npx wrangler login
+npx wrangler deploy --secrets-file .dev.vars
+```
+
+For a new local Worker setup, copy `cloudflare/.dev.vars.example` to `cloudflare/.dev.vars` and save your key there. Never commit that file. Change `ALLOWED_ORIGIN` in `cloudflare/wrangler.jsonc` if the GitHub Pages owner changes.
+
+Publish the static HTML, CSS, JavaScript, and `runtime-config.js` to GitHub Pages. The Cloudflare folder is backend source and is not required by the static site at runtime.
+
+Test the deployed Worker through the app's test code:
+
+```sh
+OLLAMA_TEST_ENDPOINT=https://maverick-ollama.maverickroneal.workers.dev/api/ollama/detect \
+OLLAMA_TEST_ORIGIN=https://madfish89.github.io \
+npm run test:ollama
+```
+
+## Local development
 
 1. Run `npm install`.
-2. Save `OLLAMA_API_KEY=your_key` in the project's `.env` file. The file is gitignored and is never included in the ZIP.
+2. Save `OLLAMA_API_KEY=your_key` in the project's gitignored `.env` file.
 3. Run `npm start` and open `http://127.0.0.1:3000`.
-4. Choose **Object → Detect**. Maverick sends a reduced image to the local `/api/ollama/detect` route; `server.js` calls `mimo-v2.6-flash` with Ollama's official JavaScript client.
-5. Select a returned object to convert its model box into a refined local pixel mask. Existing selections are refined as a focused region.
 
-The key is read only by server code. Browser files contain no API key and make no direct Ollama requests. Run the real API test again with `npm run test:ollama`.
+The configured Cloudflare endpoint works in local development too. To use only the local Node route, clear `MAVERICK_OLLAMA_ENDPOINT` in `runtime-config.js`; `server.js` will then serve `/api/ollama/detect` itself. Run the direct local API test with `npm run test:ollama`.
 
-## Projects
+## Projects and shortcuts
 
-The File menu includes save, restore, project import/export, image size, photo information, shortcuts, and reset. Projects auto-save locally with IndexedDB. **Export project** creates an editable `.maverick.json` file.
+Projects auto-save locally with IndexedDB. **Export project** creates an editable `.maverick.json` file. The File menu includes save, restore, project import/export, image size, photo information, shortcuts, and reset.
 
-## Shortcuts
-
-- ⌘/Ctrl+O: open
-- ⌘/Ctrl+E: export
-- ⌘/Ctrl+S: save
+- ⌘/Ctrl+O: open; ⌘/Ctrl+E: export; ⌘/Ctrl+S: save
 - ⌘/Ctrl+Z: undo; add Shift to redo
 - ⌘/Ctrl+0: fit; ⌘/Ctrl+1: actual pixels
 - B: brush; V: select; T: add text
@@ -63,12 +91,14 @@ The File menu includes save, restore, project import/export, image size, photo i
 - `pro-tools.css`, `pro-tools.js`: precision selections, selective color, and clone
 - `editor-tools.js`: histogram, levels, straightening, and resizing
 - `ollama.css`, `ollama.js`: detection controls and model-box mask refinement
-- `server.js`: static server and server-only Ollama chat route
-- `test-ollama.js`: real vision request and reply parsing test
-- `GOAL.md`: product goal and acceptance criteria
+- `runtime-config.js`: public Worker endpoint, never secrets
+- `shared/ollama-detection.js`: backend-neutral model request and response parsing
+- `server.js`: local static server and Ollama route
+- `cloudflare/`: deployable Worker, Wrangler configuration, and tests
+- `test-ollama.js`: real local or deployed vision request test
 
-Run `python3 build.py` to package the complete project as `maverick-photo-editing.zip` beside the project folder.
+Run `python3 build.py` to package the complete project as `maverick-photo-editing.zip` beside the project folder. Secret files and dependencies are excluded; run `npm install` after extraction.
 
 ## Verification
 
-Browser tests cover empty startup, real file import, cursor-centered zoom, panning, click/circle/lasso/painted selections, add/subtract, edge refinement, feathering, selective tint, object move/duplicate/delete, clone pixels, histogram and levels, straightening, resizing, source-aware undo/redo, project save/restore, and valid image downloads. Ollama tests covered real vision replies, box parsing, the browser-to-local-server route, and exact object-mask coverage. Desktop and mobile checks complete without runtime errors or unexpected external requests.
+Tests cover the editing workflows, real Ollama replies, exact object-mask coverage, Worker health and CORS, and deployed detection using the GitHub Pages origin. The deployed Worker also completed a real browser-originated detection from Maverick without runtime errors. No commit or Git push is performed by the build.

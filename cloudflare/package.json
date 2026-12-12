@@ -1,0 +1,16 @@
+{
+  "name": "maverick-ollama-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test worker.test.js"
+  },
+  "dependencies": {
+    "ollama": "^0.6.4"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
