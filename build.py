@@ -9,12 +9,14 @@ files = [
     "pro-tools.css",
     "ollama.css",
     "fast-tools.css",
+    "studio.css",
     "core.js",
     "maverick.js",
     "pro-tools.js",
     "editor-tools.js",
     "ollama.js",
     "fast-tools.js",
+    "studio.js",
     "runtime-config.js",
     "shared/ollama-detection.js",
     "server.js",
@@ -31,6 +33,7 @@ files = [
     "package-lock.json",
     ".gitignore",
     "README.md",
+    "DESIGN.md",
     "GOAL.md",
 ]
 

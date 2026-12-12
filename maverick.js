@@ -1342,7 +1342,7 @@ async function commitSource(
   if (!keepSelection) objectSelection = null;
   if (beforePush) beforePush();
   pushHistory(label);
-  renderPanel();
+  if (typeof objectEditing === "undefined" || !objectEditing) renderPanel();
   scheduleRender();
 }
 function rgbHsl(r, g, b) {

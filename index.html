@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f6f3" />
     <title>Maverick — Photo Editing</title>
-    <link rel="stylesheet" href="base.css?v=20261212-whole-object" />
-    <link rel="stylesheet" href="maverick.css?v=20261212-whole-object" />
-    <link rel="stylesheet" href="pro-tools.css?v=20261212-whole-object" />
-    <link rel="stylesheet" href="fast-tools.css?v=20261212-whole-object" />
+    <link rel="stylesheet" href="base.css?v=20261212-studio" />
+    <link rel="stylesheet" href="maverick.css?v=20261212-studio" />
+    <link rel="stylesheet" href="pro-tools.css?v=20261212-studio" />
+    <link rel="stylesheet" href="fast-tools.css?v=20261212-studio" />
+    <link rel="stylesheet" href="studio.css?v=20261212-studio" />
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute">
@@ -125,6 +126,12 @@
           <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
           <circle cx="12" cy="12" r="4" />
         </symbol>
+        <symbol id="i-history" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 3-6.7M3 4v6h6M12 7v5l3 2" />
+        </symbol>
+        <symbol id="i-focus" viewBox="0 0 24 24">
+          <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+        </symbol>
       </defs>
     </svg>
     <header class="topbar">
@@ -145,9 +152,27 @@
           <button class="btn ghost icon-only" id="undoBtn" title="Undo (⌘Z)">
             <svg class="icon"><use href="#i-undo" /></svg></button
           ><button class="btn ghost icon-only" id="redoBtn" title="Redo (⇧⌘Z)">
-            <svg class="icon"><use href="#i-redo" /></svg>
+            <svg class="icon"><use href="#i-redo" /></svg></button
+          ><button
+            class="btn ghost icon-only"
+            id="historyBtn"
+            title="History (H)"
+            aria-label="History"
+            disabled
+          >
+            <svg class="icon"><use href="#i-history" /></svg>
           </button>
         </div>
+        <button
+          class="btn ghost icon-only"
+          id="focusBtn"
+          title="Focus mode (F)"
+          aria-label="Focus mode"
+          aria-pressed="false"
+          disabled
+        >
+          <svg class="icon"><use href="#i-focus" /></svg>
+        </button>
         <button class="btn" id="fileMenuBtn">File</button>
         <button class="btn" id="openBtn">
           <svg class="icon"><use href="#i-upload" /></svg>Open
@@ -160,6 +185,7 @@
         <button data-file-action="open">Open photo</button>
         <button data-file-action="save">Save project</button>
         <button data-file-action="recent">Recent photos</button>
+        <button data-file-action="history">History</button>
         <button data-file-action="import">Import project</button>
         <button data-file-action="project">Export project</button>
         <hr />
@@ -356,12 +382,11 @@
       hidden
     />
     <div class="toast-stack" id="toasts"></div>
-    <script src="runtime-config.js?v=20261212-whole-object"></script>
-    <script src="core.js?v=20261212-whole-object"></script>
-    <script src="maverick.js?v=20261212-whole-object"></script>
-    <script src="pro-tools.js?v=20261212-whole-object"></script>
-    <script src="editor-tools.js?v=20261212-whole-object"></script>
-    <script src="ollama.js?v=20261212-whole-object"></script>
-    <script src="fast-tools.js?v=20261212-whole-object"></script>
+    <script src="core.js?v=20261212-studio"></script>
+    <script src="maverick.js?v=20261212-studio"></script>
+    <script src="pro-tools.js?v=20261212-studio"></script>
+    <script src="editor-tools.js?v=20261212-studio"></script>
+    <script src="fast-tools.js?v=20261212-studio"></script>
+    <script src="studio.js?v=20261212-studio"></script>
   </body>
 </html>

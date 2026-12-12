@@ -163,6 +163,7 @@ function pushHistory(label) {
     $("#saveLabel").textContent = "Saved";
   }
   if (typeof scheduleAutosave === "function") scheduleAutosave();
+  document.dispatchEvent(new CustomEvent("maverick:history"));
 }
 function readImage(src) {
   return new Promise((resolve, reject) => {
@@ -264,6 +265,22 @@ function processPixels(target, adj) {
   const w = target.width,
     h = target.height;
   if (!w || !h) return;
+  if (
+    ![
+      "sharpness",
+      "temperature",
+      "tint",
+      "vibrance",
+      "highlights",
+      "shadows",
+      "whites",
+      "blacks",
+      "fade",
+      "grain",
+      "vignette",
+    ].some((key) => adj[key])
+  )
+    return;
   const c = target.getContext("2d", { willReadFrequently: true });
   const data = c.getImageData(0, 0, w, h),
     p = data.data;

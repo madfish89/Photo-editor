@@ -22,7 +22,9 @@ const publicFiles = new Set([
   "editor-tools.js",
   "ollama.js",
   "fast-tools.css",
+  "studio.css",
   "fast-tools.js",
+  "studio.js",
   "runtime-config.js",
 ]);
 

@@ -407,26 +407,6 @@ function objectAdjustmentSections() {
         .join("")}</section>`,
   ).join("");
 }
-function objectIdentityStatus(session) {
-  return (
-    {
-      identifying: "Selecting the whole object…",
-      ready: "Whole object selected",
-      "no-match": "No object found · using your selection",
-      unavailable: "AI unavailable · using your selection",
-    }[session.aiStatus] || "Using your selection"
-  );
-}
-function updateObjectIdentityUI(session) {
-  if (session !== objectEditSession) return;
-  const identity = $("#objectIdentity");
-  const status = $("#objectIdentityStatus");
-  if (identity) identity.textContent = "Editing object";
-  if (status) {
-    status.textContent = objectIdentityStatus(session);
-    status.dataset.state = session.aiStatus;
-  }
-}
 function objectMaskCanvas(selection) {
   const mask = document.createElement("canvas");
   mask.width = selection.w;
@@ -444,6 +424,7 @@ function objectMaskCanvas(selection) {
   return mask;
 }
 function renderObjectColorCanvas(session, maxSize = Infinity) {
+  const started = performance.now();
   const scale = Math.min(1, maxSize / Math.max(session.w, session.h));
   const width = Math.max(1, Math.round(session.w * scale));
   const height = Math.max(1, Math.round(session.h * scale));
@@ -453,45 +434,80 @@ function renderObjectColorCanvas(session, maxSize = Infinity) {
   const context = output.getContext("2d", { willReadFrequently: true });
   context.imageSmoothingQuality = "high";
   context.drawImage(session.baseSource, 0, 0, width, height);
+
+  const box = session.selection.bbox;
+  const padding = 48;
+  const sourceX0 = clamp(Math.floor(box.x - padding), 0, session.w - 1);
+  const sourceY0 = clamp(Math.floor(box.y - padding), 0, session.h - 1);
+  const sourceX1 = clamp(
+    Math.ceil(box.x + box.w + padding),
+    sourceX0 + 1,
+    session.w,
+  );
+  const sourceY1 = clamp(
+    Math.ceil(box.y + box.h + padding),
+    sourceY0 + 1,
+    session.h,
+  );
+  const sx = width / session.w;
+  const sy = height / session.h;
+  const x0 = Math.round(sourceX0 * sx);
+  const y0 = Math.round(sourceY0 * sy);
+  const regionWidth = Math.max(1, Math.round(sourceX1 * sx) - x0);
+  const regionHeight = Math.max(1, Math.round(sourceY1 * sy) - y0);
+  const sourceWidth = sourceX1 - sourceX0;
+  const sourceHeight = sourceY1 - sourceY0;
+
   const adjusted = document.createElement("canvas");
-  adjusted.width = width;
-  adjusted.height = height;
+  adjusted.width = regionWidth;
+  adjusted.height = regionHeight;
   const adjustedContext = adjusted.getContext("2d", {
     willReadFrequently: true,
   });
   adjustedContext.imageSmoothingQuality = "high";
   adjustedContext.filter = adjustmentFilter(session.adjustments);
-  adjustedContext.drawImage(session.baseSource, 0, 0, width, height);
+  adjustedContext.drawImage(
+    session.baseSource,
+    sourceX0,
+    sourceY0,
+    sourceWidth,
+    sourceHeight,
+    0,
+    0,
+    regionWidth,
+    regionHeight,
+  );
   adjustedContext.filter = "none";
   processPixels(adjusted, session.adjustments);
-  const scaledMask = document.createElement("canvas");
-  scaledMask.width = width;
-  scaledMask.height = height;
-  const maskContext = scaledMask.getContext("2d", {
+
+  const maskRegion = document.createElement("canvas");
+  maskRegion.width = regionWidth;
+  maskRegion.height = regionHeight;
+  const maskContext = maskRegion.getContext("2d", {
     willReadFrequently: true,
   });
   maskContext.imageSmoothingEnabled = true;
   maskContext.imageSmoothingQuality = "high";
-  maskContext.drawImage(session.maskCanvas, 0, 0, width, height);
-  const box = session.selection.bbox;
-  const sx = width / session.w;
-  const sy = height / session.h;
-  const x0 = clamp(Math.floor(box.x * sx), 0, width - 1);
-  const y0 = clamp(Math.floor(box.y * sy), 0, height - 1);
-  const x1 = clamp(Math.ceil((box.x + box.w) * sx), x0 + 1, width);
-  const y1 = clamp(Math.ceil((box.y + box.h) * sy), y0 + 1, height);
-  const regionWidth = x1 - x0;
-  const regionHeight = y1 - y0;
-  const image = context.getImageData(x0, y0, regionWidth, regionHeight);
-  const adjustedImage = adjustedContext.getImageData(
-    x0,
-    y0,
+  maskContext.drawImage(
+    session.maskCanvas,
+    sourceX0,
+    sourceY0,
+    sourceWidth,
+    sourceHeight,
+    0,
+    0,
     regionWidth,
     regionHeight,
   );
-  const mask = maskContext.getImageData(x0, y0, regionWidth, regionHeight).data;
+  const image = context.getImageData(x0, y0, regionWidth, regionHeight);
+  const adjustedPixels = adjustedContext.getImageData(
+    0,
+    0,
+    regionWidth,
+    regionHeight,
+  ).data;
+  const mask = maskContext.getImageData(0, 0, regionWidth, regionHeight).data;
   const pixels = image.data;
-  const adjustedPixels = adjustedImage.data;
   for (let i = 0; i < regionWidth * regionHeight; i++) {
     const j = i * 4;
     const weight = mask[j + 3] / 255;
@@ -503,6 +519,7 @@ function renderObjectColorCanvas(session, maxSize = Infinity) {
       pixels[j + 2] * (1 - weight) + adjustedPixels[j + 2] * weight;
   }
   context.putImageData(image, x0, y0);
+  session.lastPreviewMs = performance.now() - started;
   return output;
 }
 function scheduleObjectColorPreview() {
@@ -512,7 +529,7 @@ function scheduleObjectColorPreview() {
   clearTimeout(objectSaveTimer);
   objectSaveTimer = setTimeout(() => {
     if (session === objectEditSession && objectEditDirty) recolorObject();
-  }, 160);
+  }, 200);
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
   const preview = () => {
@@ -521,7 +538,7 @@ function scheduleObjectColorPreview() {
     objectPreviewFrame = 0;
     if (session !== objectEditSession) return;
     renderSourceOverride = objectEditDirty
-      ? renderObjectColorCanvas(session, 1000)
+      ? renderObjectColorCanvas(session, 420)
       : null;
     scheduleRender();
   };
@@ -541,10 +558,6 @@ function startObjectEditing() {
     selection,
     maskCanvas: objectMaskCanvas(selection),
     adjustments: { ...DEFAULTS },
-    hasCommittedAdjustments: false,
-    aiStatus: "identifying",
-    aiReply: "",
-    aiController: null,
     lastCommittedSignature: "",
     committing: null,
     commitRequested: false,
@@ -556,49 +569,6 @@ function startObjectEditing() {
   renderObjectPanel();
   queueObjectOverlay();
   scheduleRender();
-  startWholeObjectSelection(objectEditSession);
-}
-async function startWholeObjectSelection(session) {
-  if (
-    typeof detectOutlinedObject !== "function" ||
-    typeof detectionToSelection !== "function"
-  ) {
-    session.aiStatus = "unavailable";
-    updateObjectIdentityUI(session);
-    return;
-  }
-  session.aiController = new AbortController();
-  const timeout = setTimeout(() => session.aiController.abort(), 15000);
-  if (typeof beginLoading === "function")
-    beginLoading("Selecting whole object");
-  try {
-    const result = await detectOutlinedObject(session.selection, {
-      signal: session.aiController.signal,
-    });
-    if (session !== objectEditSession) return;
-    session.aiReply = result.reply || "";
-    const refined = detectionToSelection(result.detection, session.baseSource);
-    if (refined?.count) {
-      objectSelection = refined;
-      session.selection = expandSelection(refined, 1);
-      session.maskCanvas = objectMaskCanvas(session.selection);
-      if (typeof rememberSelection === "function") rememberSelection(refined);
-      if (session.hasCommittedAdjustments || objectEditDirty) {
-        session.lastCommittedSignature = "";
-        objectEditDirty = true;
-        scheduleObjectColorPreview();
-        recolorObject();
-      }
-    }
-    session.aiStatus = refined?.count ? "ready" : "no-match";
-  } catch (error) {
-    if (session !== objectEditSession) return;
-    session.aiStatus = "unavailable";
-  } finally {
-    clearTimeout(timeout);
-    updateObjectIdentityUI(session);
-    if (typeof endLoading === "function") endLoading();
-  }
 }
 async function commitObjectColorEdit() {
   const session = objectEditSession;
@@ -618,7 +588,6 @@ async function commitObjectColorEdit() {
       await commitSource(edited, "Edit object adjustments", true);
       if (session !== objectEditSession) return;
       session.lastCommittedSignature = signature;
-      session.hasCommittedAdjustments = true;
       objectEditDirty = signature !== objectEditSignature();
       renderSourceOverride = null;
       if (objectEditDirty) scheduleObjectColorPreview();
@@ -644,7 +613,6 @@ async function settleObjectColorEdit() {
 async function finishObjectEditing(refresh = true) {
   const session = objectEditSession;
   if (!session) return;
-  session.aiController?.abort();
   clearTimeout(objectSaveTimer);
   await settleObjectColorEdit();
   if (session !== objectEditSession) return;
@@ -656,7 +624,6 @@ async function finishObjectEditing(refresh = true) {
   scheduleRender();
 }
 function discardObjectColorPreview() {
-  objectEditSession?.aiController?.abort();
   clearTimeout(objectSaveTimer);
   if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
   clearTimeout(objectPreviewTimer);
@@ -746,8 +713,7 @@ function renderObjectPanel() {
   }
   const session = objectEditSession;
   $("#panelBody").innerHTML =
-    `<div class="object-identity"><span class="live-edit-dot"></span><div><strong id="objectIdentity">Editing object</strong><small id="objectIdentityStatus" data-state="${session.aiStatus}" role="status">${objectIdentityStatus(session)}</small></div></div><button class="btn accent full done-object-editing" id="doneObjectEditing">Done editing</button>${objectAdjustmentSections()}`;
-  updateObjectIdentityUI(session);
+    `<div class="edit-session-header"><span class="live-edit-dot"></span><div><strong>Editing selection</strong><small>Live · auto-saved</small></div></div><button class="btn accent full done-object-editing" id="doneObjectEditing">Done editing</button>${objectAdjustmentSections()}`;
   $$("[data-object-adjustment]").forEach((element) => {
     const update = () => {
       if (session !== objectEditSession) return;
@@ -875,8 +841,8 @@ Object.assign(window.__maverick, {
     active: !!objectEditSession,
     previewing: !!renderSourceOverride,
     selectionCount: objectSelection?.count || 0,
-    aiStatus: objectEditSession?.aiStatus || "",
-    aiReply: objectEditSession?.aiReply || "",
+    committing: !!objectEditSession?.committing,
+    lastPreviewMs: objectEditSession?.lastPreviewMs || 0,
     adjustments: objectEditSession?.adjustments || null,
   }),
 });
