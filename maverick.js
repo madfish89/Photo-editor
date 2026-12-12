@@ -36,7 +36,7 @@ let interactionMode = "select",
   autosaveTimer = null;
 const brush = { mode: "brush", size: 32, opacity: 85, color: "#000000" };
 const objectSettings = {
-  mode: "click",
+  mode: "lasso",
   tolerance: 28,
   contiguous: true,
   hue: 0,
@@ -747,10 +747,15 @@ function renderDrawPanel() {
   $("#brushSize").oninput = (e) => {
     brush.size = +e.target.value;
     $("#brushSizeValue").textContent = brush.size;
+    e.target.style.setProperty("--fill", ((brush.size - 2) / 158) * 100 + "%");
   };
   $("#brushOpacity").oninput = (e) => {
     brush.opacity = +e.target.value;
     $("#brushOpacityValue").textContent = brush.opacity + "%";
+    e.target.style.setProperty(
+      "--fill",
+      ((brush.opacity - 5) / 95) * 100 + "%",
+    );
   };
   $("#drawCircle").onclick = () => addShape("ellipse");
   $("#drawRectangle").onclick = () => addShape("rectangle");
@@ -1649,6 +1654,12 @@ function renderObjectPanel() {
     drawObjectOverlay();
   };
 }
+function captureCanvasPointer(e) {
+  const shell = $("#canvasShell");
+  try {
+    shell.setPointerCapture?.(e.pointerId);
+  } catch {}
+}
 function canvasPoint(e) {
   const r = canvas.getBoundingClientRect();
   return {
@@ -1711,7 +1722,7 @@ $("#canvasShell").addEventListener("pointerdown", (e) => {
     selectSeed(sp.x, sp.y, e.shiftKey ? "add" : e.altKey ? "subtract" : null);
     return;
   }
-  if (hit) {
+  if (hit && state.tool !== "draw") {
     selectLayer(hit.id, false);
     if (!hit.locked) layerDrag = { layer: hit, start: p, x: hit.x, y: hit.y };
     updateSelectionUI();
@@ -1719,6 +1730,7 @@ $("#canvasShell").addEventListener("pointerdown", (e) => {
   }
   if (state.tool === "draw") {
     e.preventDefault();
+    captureCanvasPointer(e);
     if (brush.mode === "eraser") {
       const l = [...state.layers]
         .reverse()
@@ -1820,20 +1832,132 @@ function projectData() {
     version: 1,
     app: "Maverick",
     savedAt: new Date().toISOString(),
+    photoId: state.photoId,
     source: source?.src,
     state: snapshot(),
   };
 }
 function dbOpen() {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open("maverick-photo", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("projects");
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
+    const request = indexedDB.open("maverick-photo", 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("projects"))
+        db.createObjectStore("projects");
+      if (!db.objectStoreNames.contains("recent"))
+        db.createObjectStore("recent", { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
   });
 }
+function recentThumbnail() {
+  const thumbnail = document.createElement("canvas");
+  renderToCanvas(thumbnail, { maxSize: 320 });
+  return thumbnail.toDataURL("image/jpeg", 0.8);
+}
+function recentCard(record) {
+  const date = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(record.updatedAt));
+  return `<button class="recent-card" data-recent-id="${esc(record.id)}"><img src="${record.thumbnail}" alt="" loading="lazy"><span class="recent-card-copy"><strong>${esc(record.name)}</strong><small>${esc(date)}</small><span>Edit again</span></span></button>`;
+}
+function renderRecentPhotos(records) {
+  const empty = $("#recentEmpty");
+  if (empty) empty.hidden = !records.length || !!source;
+  [$("#recentEmptyList"), $("#recentModalList")]
+    .filter(Boolean)
+    .forEach((grid) => {
+      grid.innerHTML = records.length
+        ? records.map(recentCard).join("")
+        : '<p class="recent-none">No recent photos yet.</p>';
+    });
+}
+async function getRecentPhotos() {
+  const db = await dbOpen();
+  try {
+    const records = await new Promise((resolve, reject) => {
+      const request = db.transaction("recent").objectStore("recent").getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return records.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5);
+  } finally {
+    db.close();
+  }
+}
+async function storeRecentProject(db) {
+  const data = projectData();
+  const record = {
+    id: state.photoId,
+    name: state.fileName,
+    updatedAt: Date.now(),
+    thumbnail: recentThumbnail(),
+    data,
+  };
+  const records = await new Promise((resolve, reject) => {
+    const transaction = db.transaction("recent", "readwrite");
+    const store = transaction.objectStore("recent");
+    store.put(record);
+    const request = store.getAll();
+    let kept = [];
+    request.onsuccess = () => {
+      const sorted = request.result.sort((a, b) => b.updatedAt - a.updatedAt);
+      kept = sorted.slice(0, 5);
+      sorted.slice(5).forEach((item) => store.delete(item.id));
+    };
+    transaction.oncomplete = () => resolve(kept);
+    transaction.onerror = () => reject(transaction.error);
+  });
+  renderRecentPhotos(records);
+}
+async function showRecentPhotos() {
+  try {
+    const records = await getRecentPhotos();
+    showGeneric(
+      "Recent photos",
+      '<div class="recent-grid recent-modal-grid" id="recentModalList"></div>',
+    );
+    renderRecentPhotos(records);
+  } catch {
+    toast("Recent photos could not be opened");
+  }
+}
+async function openRecentProject(id) {
+  try {
+    const db = await dbOpen();
+    const record = await new Promise((resolve, reject) => {
+      const request = db.transaction("recent").objectStore("recent").get(id);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    if (!record) return toast("That recent photo is no longer available");
+    await applyProjectData(record.data);
+    $("#genericModal").classList.remove("open");
+    toast("Opened recent photo");
+  } catch {
+    toast("Recent photo could not be opened");
+  }
+}
+async function refreshRecentPhotos() {
+  try {
+    renderRecentPhotos(await getRecentPhotos());
+  } catch {
+    $("#recentEmpty").hidden = true;
+  }
+}
+document.addEventListener("click", (event) => {
+  const card = event.target.closest("[data-recent-id]");
+  if (card) openRecentProject(card.dataset.recentId);
+});
 async function saveProject(notify = false) {
   if (!source) return false;
+  if (typeof settleObjectColorEdit === "function")
+    await settleObjectColorEdit();
   try {
     $("#saveLabel").textContent = "Saving";
     const db = await dbOpen();
@@ -1843,6 +1967,7 @@ async function saveProject(notify = false) {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
+    await storeRecentProject(db);
     db.close();
     $("#saveState").hidden = false;
     $("#saveLabel").textContent = "Saved";
@@ -1888,6 +2013,7 @@ async function applyProjectData(data) {
   state.crop = s.crop || { x: 0, y: 0, w: 1, h: 1 };
   state.filter = s.filter || "Original";
   state.fileName = s.fileName || "Untitled";
+  state.photoId = data.photoId || state.photoId;
   state.layers = s.layers || [];
   state.selectedLayer = s.selectedLayer || null;
   $("#fileName").value = state.fileName;
@@ -1897,8 +2023,10 @@ async function applyProjectData(data) {
   renderPanel();
   scheduleRender();
 }
-function downloadProject() {
+async function downloadProject() {
   if (!source) return;
+  if (typeof settleObjectColorEdit === "function")
+    await settleObjectColorEdit();
   const blob = new Blob([JSON.stringify(projectData())], {
       type: "application/json",
     }),
@@ -1972,6 +2100,8 @@ function showShortcuts() {
 }
 function resetAll() {
   if (!source) return;
+  if (typeof discardObjectColorPreview === "function")
+    discardObjectColorPreview();
   state.adj = { ...DEFAULTS };
   state.rotation = 0;
   state.flipH = state.flipV = false;
@@ -1997,6 +2127,7 @@ const fileActions = {
   open: () => $("#fileInput").click(),
   save: () => saveProject(true),
   restore: restoreProject,
+  recent: showRecentPhotos,
   import: () => $("#projectInput").click(),
   project: downloadProject,
   info: showInfo,
@@ -2063,6 +2194,7 @@ loadImage = async function (src, name = "Untitled photo") {
   document.body.classList.remove("no-source");
   return img;
 };
+refreshRecentPhotos();
 window.__maverick = {
   state,
   FILTERS,
@@ -2072,6 +2204,9 @@ window.__maverick = {
   saveProject,
   restoreProject,
   projectData,
+  getRecentPhotos,
+  showRecentPhotos,
+  openRecentProject,
   layerBounds,
   selectSeed,
   selectCircle,

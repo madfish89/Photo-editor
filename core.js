@@ -33,6 +33,7 @@ const state = {
   zoom: 1,
   filter: "Original",
   fileName: "Untitled",
+  photoId: "",
   layers: [],
   selectedLayer: null,
   pan: { x: 0, y: 0 },
@@ -42,13 +43,16 @@ let source = null,
   history = [],
   historyIndex = -1,
   renderQueued = false,
+  renderFrame = 0,
+  renderTimer = 0,
   comparing = false,
   fitRatio = 1,
   cropDrag = null,
   exportFormat = "png",
   sourceVersion = "",
   sourceVersions = new Map(),
-  objectSelection = null;
+  objectSelection = null,
+  renderSourceOverride = null;
 const canvas = $("#canvas"),
   ctx = canvas.getContext("2d", { willReadFrequently: true });
 function toast(message) {
@@ -146,9 +150,11 @@ function updateHistoryButtons() {
 async function loadImage(src, name = "Untitled photo") {
   const img = await readImage(src);
   source = img;
+  renderSourceOverride = null;
   sourceVersion =
     Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   sourceVersions = new Map([[sourceVersion, src]]);
+  state.photoId = sourceVersion;
   state.fileName = name.replace(/\.[^.]+$/, "");
   state.adj = { ...DEFAULTS };
   state.rotation = 0;
@@ -303,7 +309,7 @@ function renderToCanvas(target, options = {}) {
   b.rotate((rot * Math.PI) / 180);
   b.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
   b.drawImage(
-    source,
+    renderSourceOverride || source,
     (-sw * baseScale) / 2,
     (-sh * baseScale) / 2,
     sw * baseScale,
@@ -326,13 +332,18 @@ function renderToCanvas(target, options = {}) {
 function scheduleRender() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => {
+  const render = () => {
+    if (!renderQueued) return;
     renderQueued = false;
+    cancelAnimationFrame(renderFrame);
+    clearTimeout(renderTimer);
     renderToCanvas(canvas, { original: comparing });
     updateCanvasSize();
     $("#dimensions").textContent = `${canvas.width} × ${canvas.height}`;
     updateCropUI();
-  });
+  };
+  renderFrame = requestAnimationFrame(render);
+  renderTimer = setTimeout(render, 32);
 }
 function updateCanvasSize() {
   const stage = $("#stage"),
@@ -604,8 +615,14 @@ async function downloadExport() {
 }
 $$("[data-tool]").forEach(
   (b) =>
-    (b.onclick = () => {
+    (b.onclick = async () => {
       if (!source) return;
+      if (
+        state.tool === "object" &&
+        b.dataset.tool !== "object" &&
+        typeof finishObjectEditing === "function"
+      )
+        await finishObjectEditing(false);
       state.tool = b.dataset.tool;
       syncTools();
       renderPanel();
@@ -619,13 +636,15 @@ $("#fileInput").onchange = (e) => {
   openFiles(e.target.files);
   e.target.value = "";
 };
-$("#undoBtn").onclick = () => {
+$("#undoBtn").onclick = async () => {
+  if (typeof finishObjectEditing === "function") await finishObjectEditing();
   if (historyIndex > 0) {
     historyIndex--;
     restoreHistory();
   }
 };
-$("#redoBtn").onclick = () => {
+$("#redoBtn").onclick = async () => {
+  if (typeof finishObjectEditing === "function") await finishObjectEditing();
   if (historyIndex < history.length - 1) {
     historyIndex++;
     restoreHistory();

@@ -40,8 +40,7 @@
   animation: load-pulse 0.9s ease-in-out infinite alternate;
 }
 
-.spinner,
-#ollamaDetect:disabled::before {
+.spinner {
   display: inline-block;
   width: 13px;
   height: 13px;
@@ -50,16 +49,6 @@
   border-top-color: #fff;
   border-radius: 50%;
   animation: spin 0.65s linear infinite;
-}
-
-#ollamaDetect:disabled::before {
-  width: 11px;
-  height: 11px;
-  margin-right: 6px;
-  border-color: #25364d35;
-  border-top-color: currentColor;
-  content: "";
-  vertical-align: -2px;
 }
 
 .is-working button:disabled {
@@ -85,7 +74,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spinner,
-  #ollamaDetect:disabled::before,
   .work-loader::after {
     animation-duration: 1.5s;
   }

@@ -5,11 +5,33 @@ Object.assign(objectSettings, {
   selectionSize: 42,
   temperature: 0,
   tint: 0,
+  color: "#3e63dd",
+  colorActive: false,
+  colorStrength: 100,
+  tintPreset: "none",
 });
 let lassoDrag = null,
   selectionPaint = null,
   selectionCursor = null,
-  overlayFrame = 0;
+  overlayFrame = 0,
+  objectEditing = false,
+  objectEditSession = null,
+  objectEditDirty = false,
+  objectPreviewFrame = 0,
+  objectPreviewTimer = 0;
+const OBJECT_TINTS = [
+  ["none", "No tint"],
+  ["custom", "Custom color"],
+  ["#e5484d", "Red"],
+  ["#f76b15", "Orange"],
+  ["#f5b700", "Gold"],
+  ["#30a46c", "Green"],
+  ["#12a594", "Teal"],
+  ["#3e63dd", "Blue"],
+  ["#8e4ec6", "Purple"],
+  ["#d6409f", "Pink"],
+  ["#ad7f58", "Brown"],
+];
 function queueObjectOverlay() {
   if (overlayFrame) return;
   overlayFrame = requestAnimationFrame(() => {
@@ -312,6 +334,11 @@ function paintMaskAt(p) {
 $("#canvasShell").addEventListener(
   "pointerdown",
   (e) => {
+    if (state.tool === "object" && objectEditing) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (
       state.tool !== "object" ||
       !["lasso", "paint"].includes(objectSettings.mode) ||
@@ -320,19 +347,19 @@ $("#canvasShell").addEventListener(
       return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    captureCanvasPointer(e);
     const p = canvasPoint(e);
     if (objectSettings.mode === "lasso") {
       lassoDrag = { points: [p] };
-      objectSelection = null;
+      if (!e.shiftKey && !e.altKey) objectSelection = null;
       renderObjectPanel();
       queueObjectOverlay();
     } else {
       const w = source.naturalWidth,
         h = source.naturalHeight,
-        mask =
-          e.shiftKey && objectSelection
-            ? objectSelection.mask.slice()
-            : new Uint8Array(w * h);
+        mask = objectSelection
+          ? objectSelection.mask.slice()
+          : new Uint8Array(w * h);
       selectionPaint = { mask, erase: e.altKey };
       paintMaskAt(p);
     }
@@ -382,37 +409,252 @@ addEventListener(
   },
   true,
 );
-async function recolorObject() {
-  if (!objectSelection) return;
-  const work = sourceWork(),
-    p = work.data.data,
-    sel = expandSelection(selectionWithEdge(), 1),
-    weights = selectionWeights(sel),
-    t = objectSettings.temperature * 0.32,
-    ti = objectSettings.tint * 0.28;
-  const box = sel.bbox;
+function resetObjectColorControls() {
+  Object.assign(objectSettings, {
+    hue: 0,
+    saturation: 100,
+    lightness: 0,
+    temperature: 0,
+    tint: 0,
+    color: "#3e63dd",
+    colorActive: false,
+    colorStrength: 100,
+    tintPreset: "none",
+  });
+}
+function objectColorSignature() {
+  return JSON.stringify([
+    objectSettings.colorActive,
+    objectSettings.color,
+    objectSettings.hue,
+    objectSettings.saturation,
+    objectSettings.lightness,
+    objectSettings.colorStrength,
+  ]);
+}
+function hexRgb(hex) {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+function objectMaskCanvas(selection) {
+  const mask = document.createElement("canvas");
+  mask.width = selection.w;
+  mask.height = selection.h;
+  const context = mask.getContext("2d");
+  const image = context.createImageData(selection.w, selection.h);
+  const weights = selectionWeights(selection, objectSettings.feather);
+  for (let i = 0; i < weights.length; i++) {
+    if (!weights[i]) continue;
+    const j = i * 4;
+    image.data[j] = image.data[j + 1] = image.data[j + 2] = 255;
+    image.data[j + 3] = Math.round(weights[i] * 255);
+  }
+  context.putImageData(image, 0, 0);
+  return mask;
+}
+function selectionMeanLightness(image, selection) {
+  const pixels = image.data;
+  const box = selection.bbox;
+  let total = 0;
+  let count = 0;
   for (let y = box.y; y < box.y + box.h; y++)
     for (let x = box.x; x < box.x + box.w; x++) {
-      const i = y * sel.w + x;
-      const weight = weights[i];
-      if (!weight) continue;
-      const j = i * 4,
-        [h, s, l] = rgbHsl(p[j], p[j + 1], p[j + 2]),
-        rgb = hslRgb(
-          h + objectSettings.hue / 360,
-          clamp((s * objectSettings.saturation) / 100, 0, 1),
-          clamp(l + objectSettings.lightness / 200, 0, 1),
-        );
-      let r = rgb[0] + t + ti,
-        g = rgb[1] - ti,
-        b = rgb[2] - t + ti;
-      p[j] = p[j] * (1 - weight) + clamp(r) * weight;
-      p[j + 1] = p[j + 1] * (1 - weight) + clamp(g) * weight;
-      p[j + 2] = p[j + 2] * (1 - weight) + clamp(b) * weight;
+      const i = y * selection.w + x;
+      if (selection.mask[i] !== 1) continue;
+      const j = i * 4;
+      const high = Math.max(pixels[j], pixels[j + 1], pixels[j + 2]);
+      const low = Math.min(pixels[j], pixels[j + 1], pixels[j + 2]);
+      total += (high + low) / 510;
+      count++;
     }
-  work.ctx.putImageData(work.data, 0, 0);
-  await commitSource(work.canvas, "Recolor object", true);
+  return count ? total / count : 0.5;
 }
+function renderObjectColorCanvas(session, maxSize = Infinity) {
+  const scale = Math.min(1, maxSize / Math.max(session.w, session.h));
+  const width = Math.max(1, Math.round(session.w * scale));
+  const height = Math.max(1, Math.round(session.h * scale));
+  const output = document.createElement("canvas");
+  output.width = width;
+  output.height = height;
+  const context = output.getContext("2d", { willReadFrequently: true });
+  context.imageSmoothingQuality = "high";
+  context.drawImage(session.baseSource, 0, 0, width, height);
+  const scaledMask = document.createElement("canvas");
+  scaledMask.width = width;
+  scaledMask.height = height;
+  const maskContext = scaledMask.getContext("2d", {
+    willReadFrequently: true,
+  });
+  maskContext.imageSmoothingEnabled = true;
+  maskContext.imageSmoothingQuality = "high";
+  maskContext.drawImage(session.maskCanvas, 0, 0, width, height);
+  const box = session.selection.bbox;
+  const sx = width / session.w;
+  const sy = height / session.h;
+  const x0 = clamp(Math.floor(box.x * sx), 0, width - 1);
+  const y0 = clamp(Math.floor(box.y * sy), 0, height - 1);
+  const x1 = clamp(Math.ceil((box.x + box.w) * sx), x0 + 1, width);
+  const y1 = clamp(Math.ceil((box.y + box.h) * sy), y0 + 1, height);
+  const regionWidth = x1 - x0;
+  const regionHeight = y1 - y0;
+  const image = context.getImageData(x0, y0, regionWidth, regionHeight);
+  const mask = maskContext.getImageData(x0, y0, regionWidth, regionHeight).data;
+  const pixels = image.data;
+  const target = hexRgb(objectSettings.color);
+  const [targetHue, targetSaturation, targetLightness] = rgbHsl(...target);
+  const strength = objectSettings.colorStrength / 100;
+  for (let i = 0; i < regionWidth * regionHeight; i++) {
+    const j = i * 4;
+    const weight = (mask[j + 3] / 255) * strength;
+    if (!weight || !pixels[j + 3]) continue;
+    let [hue, saturation, lightness] = rgbHsl(
+      pixels[j],
+      pixels[j + 1],
+      pixels[j + 2],
+    );
+    if (objectSettings.colorActive) {
+      hue = targetHue + objectSettings.hue / 360;
+      saturation = clamp(
+        (targetSaturation * objectSettings.saturation) / 100,
+        0,
+        1,
+      );
+    } else {
+      hue += objectSettings.hue / 360;
+      saturation = clamp((saturation * objectSettings.saturation) / 100, 0, 1);
+    }
+    if (objectSettings.colorActive)
+      lightness = targetLightness + (lightness - session.meanLightness);
+    lightness = clamp(lightness + objectSettings.lightness / 200, 0, 1);
+    const rgb = hslRgb(hue, saturation, lightness);
+    pixels[j] = pixels[j] * (1 - weight) + rgb[0] * weight;
+    pixels[j + 1] = pixels[j + 1] * (1 - weight) + rgb[1] * weight;
+    pixels[j + 2] = pixels[j + 2] * (1 - weight) + rgb[2] * weight;
+  }
+  context.putImageData(image, x0, y0);
+  return output;
+}
+function scheduleObjectColorPreview() {
+  const session = objectEditSession;
+  if (!session) return;
+  objectEditDirty = objectColorSignature() !== session.lastCommittedSignature;
+  if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
+  clearTimeout(objectPreviewTimer);
+  const preview = () => {
+    cancelAnimationFrame(objectPreviewFrame);
+    clearTimeout(objectPreviewTimer);
+    objectPreviewFrame = 0;
+    if (session !== objectEditSession) return;
+    renderSourceOverride = objectEditDirty
+      ? renderObjectColorCanvas(session, 1000)
+      : null;
+    scheduleRender();
+  };
+  objectPreviewFrame = requestAnimationFrame(preview);
+  objectPreviewTimer = setTimeout(preview, 32);
+}
+function startObjectEditing() {
+  if (!objectSelection?.count) return;
+  resetObjectColorControls();
+  lassoDrag = null;
+  selectionPaint = null;
+  selectionCursor = null;
+  const baseSelection = selectionWithEdge();
+  const selection = expandSelection(baseSelection, 1);
+  const meanLightness = selectionMeanLightness(
+    sourceWork().data,
+    baseSelection,
+  );
+  objectEditSession = {
+    baseSource: source,
+    w: source.naturalWidth,
+    h: source.naturalHeight,
+    selection,
+    meanLightness,
+    maskCanvas: objectMaskCanvas(selection),
+    lastCommittedSignature: "",
+    committing: null,
+    commitRequested: false,
+  };
+  objectEditSession.lastCommittedSignature = objectColorSignature();
+  objectEditDirty = false;
+  objectEditing = true;
+  renderSourceOverride = null;
+  renderObjectPanel();
+  scheduleRender();
+}
+async function commitObjectColorEdit() {
+  const session = objectEditSession;
+  if (!session) return;
+  if (session.committing) {
+    session.commitRequested = true;
+    return session.committing;
+  }
+  if (!objectEditDirty) return;
+  session.committing = (async () => {
+    do {
+      session.commitRequested = false;
+      if (!objectEditDirty || session !== objectEditSession) continue;
+      const signature = objectColorSignature();
+      const edited = renderObjectColorCanvas(session);
+      renderSourceOverride = edited;
+      await commitSource(edited, "Edit object color", true);
+      if (session !== objectEditSession) return;
+      session.lastCommittedSignature = signature;
+      objectEditDirty = signature !== objectColorSignature();
+      renderSourceOverride = null;
+      if (objectEditDirty) scheduleObjectColorPreview();
+    } while (session.commitRequested && session === objectEditSession);
+  })();
+  try {
+    await session.committing;
+  } finally {
+    if (session === objectEditSession) session.committing = null;
+  }
+}
+async function recolorObject() {
+  return commitObjectColorEdit();
+}
+async function settleObjectColorEdit() {
+  if (!objectEditSession) return;
+  if (objectEditSession.committing) {
+    await objectEditSession.committing;
+    return;
+  }
+  if (objectEditDirty) await recolorObject();
+}
+async function finishObjectEditing(refresh = true) {
+  const session = objectEditSession;
+  if (!session) return;
+  await settleObjectColorEdit();
+  if (session !== objectEditSession) return;
+  objectEditing = false;
+  objectEditSession = null;
+  objectEditDirty = false;
+  renderSourceOverride = null;
+  if (refresh) renderObjectPanel();
+  scheduleRender();
+}
+function discardObjectColorPreview() {
+  if (objectPreviewFrame) cancelAnimationFrame(objectPreviewFrame);
+  clearTimeout(objectPreviewTimer);
+  objectPreviewFrame = 0;
+  objectPreviewTimer = 0;
+  objectEditing = false;
+  objectEditSession = null;
+  objectEditDirty = false;
+  renderSourceOverride = null;
+}
+const objectEditLoadImage = loadImage;
+loadImage = async function (...args) {
+  discardObjectColorPreview();
+  return objectEditLoadImage(...args);
+};
+const objectEditDownloadExport = downloadExport;
+downloadExport = async function (...args) {
+  await settleObjectColorEdit();
+  return objectEditDownloadExport(...args);
+};
 function duplicateObject() {
   if (!objectSelection) return;
   const layer = extractObjectLayer(selectionWithEdge());
@@ -425,75 +667,111 @@ function duplicateObject() {
 }
 function renderObjectPanel() {
   $("#panelTitle").textContent = "Object";
-  $("#panelSubtitle").textContent = objectSelection
-    ? objectSelection.count.toLocaleString() + " px"
+  const hasSelection = !!objectSelection?.count;
+  const disabled = hasSelection ? "" : "disabled";
+  $("#panelSubtitle").textContent = hasSelection
+    ? `${objectEditing ? "Live · " : ""}${objectSelection.count.toLocaleString()} px`
     : "";
-  const disabled = !objectSelection || !objectSelection.count ? "disabled" : "",
-    modes = [
-      ["click", "Click"],
-      ["circle", "Circle"],
-      ["lasso", "Lasso"],
+  if (!objectEditing) {
+    const modes = [
+      ["lasso", "Circle"],
       ["paint", "Paint"],
     ];
-  $("#panelBody").innerHTML =
-    `<div class="tool-options object-modes four">${modes.map(([m, n]) => `<button class="btn ${objectSettings.mode === m ? "active" : ""}" data-pro-object-mode="${m}">${n}</button>`).join("")}</div>${["click", "circle"].includes(objectSettings.mode) ? objectRange("tolerance", "Tolerance", 2, 100) : ""}${objectSettings.mode === "paint" ? objectRange("selectionSize", "Brush size", 4, 140) : ""}${objectSettings.mode === "click" ? `<div class="toggle-row"><span>Contiguous</span><button class="toggle ${objectSettings.contiguous ? "on" : ""}" id="objectContiguous"></button></div>` : ""}<section class="panel-section"><h3 class="section-title">Selection</h3>${objectRange("edge", "Edge", -8, 8)}${objectRange("feather", "Feather", 0, 20)}<div class="tool-options"><button class="btn" id="invertObject" ${disabled}>Invert</button><button class="btn" id="clearObject" ${disabled}>Clear</button></div></section><section class="panel-section"><h3 class="section-title">Color</h3>${objectRange("hue", "Hue", -180, 180)}${objectRange("saturation", "Saturation", 0, 200)}${objectRange("lightness", "Lightness", -100, 100)}${objectRange("temperature", "Temperature", -100, 100)}${objectRange("tint", "Tint", -100, 100)}<button class="btn accent full" id="recolorObject" ${disabled}>Apply color</button></section><div class="tool-options"><button class="btn" id="moveObject" ${disabled}>Move</button><button class="btn" id="duplicateObject" ${disabled}>Duplicate</button><button class="btn danger" id="deleteObject" ${disabled}>Delete</button></div>`;
-  $$("[data-pro-object-mode]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        objectSettings.mode = b.dataset.proObjectMode;
+    $("#panelBody").innerHTML =
+      `<div class="tool-options object-modes two">${modes.map(([mode, name]) => `<button class="btn ${objectSettings.mode === mode ? "active" : ""}" data-pro-object-mode="${mode}">${name}</button>`).join("")}</div><p class="selection-help">${objectSettings.mode === "lasso" ? "Drag around the object. Shift-drag to add; Option-drag to subtract." : "Paint over the object. Strokes add automatically; Option paints to erase."}</p>${objectSettings.mode === "paint" ? objectRange("selectionSize", "Brush size", 4, 140) : ""}<section class="panel-section"><h3 class="section-title">Selection</h3>${objectRange("edge", "Edge", -8, 8)}${objectRange("feather", "Feather", 0, 20)}<div class="tool-options"><button class="btn" id="invertObject" ${disabled}>Invert</button><button class="btn" id="clearObject" ${disabled}>Clear</button></div></section><button class="btn accent full edit-object-button" id="editObject" ${disabled}>Edit this object</button>`;
+    $$("[data-pro-object-mode]").forEach((button) => {
+      button.onclick = () => {
+        objectSettings.mode = button.dataset.proObjectMode;
         lassoDrag = null;
         selectionPaint = null;
         renderObjectPanel();
         queueObjectOverlay();
-      }),
-  );
-  $$("[data-object-setting]").forEach((el) => {
-    el.oninput = () => {
-      const key = el.dataset.objectSetting;
-      objectSettings[key] = +el.value;
-      $(`#object-${key}-value`).textContent = el.value;
-      el.style.setProperty(
-        "--fill",
-        ((el.value - el.min) / (el.max - el.min)) * 100 + "%",
-      );
+      };
+    });
+  } else {
+    $("#panelBody").innerHTML =
+      `<div class="live-edit-label"><span></span>Live preview</div><section class="panel-section object-color-editor"><h3 class="section-title">Color</h3><div class="swatch-row"><label for="objectColor">Color</label><input type="color" id="objectColor" value="${objectSettings.color}"></div><label class="field-label" for="objectTint">Tint</label><select class="select-field" id="objectTint">${OBJECT_TINTS.map(([value, name]) => `<option value="${value}" ${objectSettings.tintPreset === value ? "selected" : ""}>${name}</option>`).join("")}</select>${objectRange("hue", "Hue", -180, 180)}${objectRange("saturation", "Saturation", 0, 200)}${objectRange("lightness", "Lightness", -100, 100)}${objectRange("colorStrength", "Strength", 0, 100)}<button class="btn full" id="resetObjectColor">Reset color</button></section><section class="panel-section"><h3 class="section-title">Object actions</h3><div class="tool-options"><button class="btn" id="moveObject">Move</button><button class="btn" id="duplicateObject">Duplicate</button><button class="btn danger" id="deleteObject">Delete</button></div></section><button class="btn accent full" id="doneObjectEditing">Done editing</button>`;
+    const colorInput = $("#objectColor");
+    const tintInput = $("#objectTint");
+    const updateColor = () => {
+      objectSettings.color = colorInput.value;
+      objectSettings.colorActive = true;
+      objectSettings.tintPreset = "custom";
+      tintInput.value = "custom";
+      scheduleObjectColorPreview();
     };
-    el.onchange = () => {
-      const key = el.dataset.objectSetting;
+    colorInput.oninput = updateColor;
+    colorInput.onchange = async () => {
+      updateColor();
+      await recolorObject();
+    };
+    tintInput.onchange = async () => {
+      objectSettings.tintPreset = tintInput.value;
+      objectSettings.colorActive = !["none"].includes(tintInput.value);
+      if (tintInput.value !== "none")
+        objectSettings.color =
+          tintInput.value === "custom" ? colorInput.value : tintInput.value;
+      colorInput.value = objectSettings.color;
+      scheduleObjectColorPreview();
+      await recolorObject();
+    };
+    $("#resetObjectColor").onclick = async () => {
+      resetObjectColorControls();
+      renderObjectPanel();
+      scheduleObjectColorPreview();
+      await recolorObject();
+    };
+    $("#doneObjectEditing").onclick = () => finishObjectEditing();
+    $("#moveObject").onclick = async () => {
+      await finishObjectEditing();
+      await moveObject();
+    };
+    $("#duplicateObject").onclick = async () => {
+      await finishObjectEditing();
+      await duplicateObject();
+    };
+    $("#deleteObject").onclick = async () => {
+      await finishObjectEditing();
+      await deleteObject();
+    };
+  }
+  $$("[data-object-setting]").forEach((element) => {
+    const update = () => {
+      const key = element.dataset.objectSetting;
+      objectSettings[key] = +element.value;
+      $(`#object-${key}-value`).textContent = element.value;
+      element.style.setProperty(
+        "--fill",
+        ((element.value - element.min) / (element.max - element.min)) * 100 +
+          "%",
+      );
+      if (["hue", "saturation", "lightness", "colorStrength"].includes(key))
+        scheduleObjectColorPreview();
+    };
+    element.oninput = update;
+    element.onchange = async () => {
+      update();
+      const key = element.dataset.objectSetting;
       if (key === "edge") updateEdgeSelection();
-      if (key === "tolerance" && objectSelection) {
-        if (objectSelection.mode === "circle" && objectSelection.outline)
-          selectCircle(
-            objectSelection.outline.start,
-            objectSelection.outline.end,
-          );
-        else if (objectSelection.mode === "click")
-          selectSeed(objectSelection.seed.x, objectSelection.seed.y);
-      }
+      if (["hue", "saturation", "lightness", "colorStrength"].includes(key))
+        await recolorObject();
     };
   });
-  if ($("#objectContiguous"))
-    $("#objectContiguous").onclick = () => {
-      objectSettings.contiguous = !objectSettings.contiguous;
-      if (objectSelection?.mode === "click")
-        selectSeed(objectSelection.seed.x, objectSelection.seed.y);
-      else renderObjectPanel();
+  if (!objectEditing) {
+    $("#clearObject").onclick = () => {
+      objectSelection = null;
+      renderObjectPanel();
+      queueObjectOverlay();
     };
-  $("#recolorObject").onclick = recolorObject;
-  $("#moveObject").onclick = moveObject;
-  $("#duplicateObject").onclick = duplicateObject;
-  $("#deleteObject").onclick = deleteObject;
-  $("#clearObject").onclick = () => {
-    objectSelection = null;
-    renderObjectPanel();
-    queueObjectOverlay();
-  };
-  $("#invertObject").onclick = () => {
-    if (!objectSelection) return;
-    const mask = new Uint8Array(objectSelection.mask.length);
-    for (let i = 0; i < mask.length; i++)
-      mask[i] = objectSelection.mask[i] === 1 ? 0 : 1;
-    finalizeSelection(mask, objectSelection.mode, objectSelection.seed);
-  };
+    $("#invertObject").onclick = () => {
+      if (!objectSelection) return;
+      const mask = new Uint8Array(objectSelection.mask.length);
+      for (let i = 0; i < mask.length; i++)
+        mask[i] = objectSelection.mask[i] === 1 ? 0 : 1;
+      finalizeSelection(mask, objectSelection.mode, objectSelection.seed);
+    };
+    $("#editObject").onclick = startObjectEditing;
+  }
 }
 /* Feathered extraction, object move/delete refinement, and clone */
 function extractObjectLayer(sel = objectSelection) {
@@ -675,6 +953,7 @@ $("#canvasShell").addEventListener(
     if (state.tool !== "draw" || brush.mode !== "clone") return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    captureCanvasPointer(e);
     const p = canvasPoint(e);
     if (e.altKey || !cloneAnchor) {
       cloneAnchor = p;
@@ -731,6 +1010,15 @@ Object.assign(window.__maverick, {
   selectionWithEdge,
   zoomAt,
   duplicateObject,
+  recolorObject,
+  startObjectEditing,
+  finishObjectEditing,
   getObjectSettings: () => objectSettings,
+  getObjectEditState: () => ({
+    editing: objectEditing,
+    dirty: objectEditDirty,
+    active: !!objectEditSession,
+    previewing: !!renderSourceOverride,
+  }),
   getCloneAnchor: () => cloneAnchor,
 });

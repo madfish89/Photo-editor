@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file=.env server.js",
+    "start": "node server.js",
     "test:ollama": "node --env-file=.env test-ollama.js",
     "benchmark:models": "node --env-file=.env benchmark-models.js"
   },

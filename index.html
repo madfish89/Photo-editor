@@ -5,11 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f6f3" />
     <title>Maverick — Photo Editing</title>
-    <link rel="stylesheet" href="base.css?v=20261212-speed" />
-    <link rel="stylesheet" href="maverick.css?v=20261212-speed" />
-    <link rel="stylesheet" href="pro-tools.css?v=20261212-speed" />
-    <link rel="stylesheet" href="ollama.css?v=20261212-speed" />
-    <link rel="stylesheet" href="fast-tools.css?v=20261212-speed" />
+    <link rel="stylesheet" href="base.css?v=20261212-recent" />
+    <link rel="stylesheet" href="maverick.css?v=20261212-recent" />
+    <link rel="stylesheet" href="pro-tools.css?v=20261212-recent" />
+    <link rel="stylesheet" href="fast-tools.css?v=20261212-recent" />
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute">
@@ -161,6 +160,7 @@
         <button data-file-action="open">Open photo</button>
         <button data-file-action="save">Save project</button>
         <button data-file-action="restore">Open saved project</button>
+        <button data-file-action="recent">Recent photos</button>
         <button data-file-action="import">Import project</button>
         <button data-file-action="project">Export project</button>
         <hr />
@@ -214,6 +214,10 @@
             <button class="btn primary" id="emptyOpen">
               <svg class="icon"><use href="#i-upload" /></svg>Open photo
             </button>
+            <section class="recent-empty" id="recentEmpty" hidden>
+              <h2>Recent photos</h2>
+              <div class="recent-grid" id="recentEmptyList"></div>
+            </section>
           </div>
           <div class="canvas-shell" id="canvasShell" hidden>
             <canvas id="canvas"></canvas><canvas id="objectCanvas"></canvas>
@@ -353,12 +357,10 @@
       hidden
     />
     <div class="toast-stack" id="toasts"></div>
-    <script src="runtime-config.js?v=20261212-speed"></script>
-    <script src="core.js?v=20261212-speed"></script>
-    <script src="maverick.js?v=20261212-speed"></script>
-    <script src="pro-tools.js?v=20261212-speed"></script>
-    <script src="editor-tools.js?v=20261212-speed"></script>
-    <script src="ollama.js?v=20261212-speed"></script>
-    <script src="fast-tools.js?v=20261212-speed"></script>
+    <script src="core.js?v=20261212-recent"></script>
+    <script src="maverick.js?v=20261212-recent"></script>
+    <script src="pro-tools.js?v=20261212-recent"></script>
+    <script src="editor-tools.js?v=20261212-recent"></script>
+    <script src="fast-tools.js?v=20261212-recent"></script>
   </body>
 </html>

@@ -147,7 +147,7 @@ renderToCanvas = function (target, options = {}) {
   b.rotate(g.radians);
   b.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
   b.drawImage(
-    source,
+    renderSourceOverride || source,
     (-sw * baseScale * g.cover) / 2,
     (-sh * baseScale * g.cover) / 2,
     sw * baseScale * g.cover,
